@@ -44,15 +44,28 @@ export async function getHeadersForUrls(urls: string[]) {
 
 export async function getHeadersForUrl(
     url: string,
+    referrer?: string | null,
+    storeId?: string,
 ): Promise<DownloadRequestHeaders | null> {
     try {
         let headers: DownloadRequestHeaders = {}
-        const cookie = (await browser.cookies.getAll({
+        const cookieQuery: browser.Cookies.GetAllDetailsType = {
             url: url,
-        })).map((cookie) => {
-            return `${cookie.name}=${cookie.value}`
-        }).join("; ")
-        headers["Cookie"] = cookie
+        }
+        if (storeId) {
+            cookieQuery.storeId = storeId
+        }
+        const cookie = (await browser.cookies.getAll(cookieQuery))
+            .map((cookie) => {
+                return `${cookie.name}=${cookie.value}`
+            })
+            .join("; ")
+        if (cookie) {
+            headers["Cookie"] = cookie
+        }
+        if (referrer) {
+            headers["Referer"] = referrer
+        }
         headers["Host"] = new URL(url).host
         headers["User-Agent"] = navigator.userAgent
         return headers

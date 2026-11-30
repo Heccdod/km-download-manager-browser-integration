@@ -5,7 +5,9 @@ import {run} from "~/utils/ScopeFunctions";
 import {Manifest3DownloadLinkInterceptor} from "~/linkgrabber/Manifest3DownloadLinkInterceptor";
 import {MediaRegistry} from "~/media/MediaRegistry";
 
-export function redirectDownloadLinksToMe() {
+export function redirectDownloadLinksToMe(
+    ensureReady: () => Promise<void> = async () => {},
+) {
     const downloadMediaRegistry = new MediaRegistry()
     downloadMediaRegistry.boot()
     const downloadLinkInterceptor: DownloadLinkInterceptor = run(() => {
@@ -16,6 +18,6 @@ export function redirectDownloadLinksToMe() {
                 return new Manifest2DownloadLinkInterceptor()
         }
     })
-    downloadLinkInterceptor.redirectDownloadsToExtension()
+    downloadLinkInterceptor.redirectDownloadsToExtension(ensureReady)
     downloadLinkInterceptor.setOnMediaDetectedListener(downloadMediaRegistry)
 }

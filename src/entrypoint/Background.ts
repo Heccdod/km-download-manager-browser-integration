@@ -1,5 +1,6 @@
 import BackgroundEntryBuilder from "~/background/background";
+import {redirectDownloadLinksToMe} from "~/linkgrabber/LinkGrabber";
 
-
-BackgroundEntryBuilder.create().start()
+const readyPromise = BackgroundEntryBuilder.create().start();
+redirectDownloadLinksToMe(() => readyPromise);
 

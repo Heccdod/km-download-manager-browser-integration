@@ -1,7 +1,6 @@
 import {initializeOptions} from "~/contextmenus/ContextMenus";
 import * as backend from "~/backend/Backend"
 import * as Backend from "~/backend/Backend"
-import {redirectDownloadLinksToMe} from "~/linkgrabber/LinkGrabber";
 import {onMessage} from "webext-bridge/background";
 import {addDownload, getHeadersForUrls} from "~/background/actions";
 import {keepListeningToEvents} from "~/utils/extension-api";
@@ -49,7 +48,6 @@ export default defineExtensionEntry()
             }
             await Backend.boot()
             disposable.add(initializeOptions())
-            redirectDownloadLinksToMe()
             receiveMessageFromContentScripts()
             console.log("km dm extension loaded successfully")
         } catch (e) {

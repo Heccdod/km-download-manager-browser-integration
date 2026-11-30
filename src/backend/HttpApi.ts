@@ -23,15 +23,15 @@ export class HttpApi implements IAppApi {
     private async request(
         path: string,
         payload: any,
+        timeoutMs: number = 3500,
     ) {
         const apiKey = getLatestConfig().apiKey
         const headers: HeadersInit = {}
         if (!isNullOrBlank(apiKey)) {
             headers[Constants.authHeaderName] = apiKey
         }
-        const timeout = 500
         const controller = new AbortController()
-        const id = setTimeout(() => controller.abort(), timeout)
+        const id = setTimeout(() => controller.abort(), timeoutMs)
         let response: Response
         try {
             response = await fetch(this.apiUrl + path, {
@@ -56,12 +56,12 @@ export class HttpApi implements IAppApi {
     }
 
     async addDownload(request: AddDownloadRequest) {
-        await this.request("add", request)
+        await this.request("add", request, 3500)
         return true
     }
 
     async ping(): Promise<boolean> {
-        await this.request("ping", null)
+        await this.request("ping", null, 800)
         return true
     }
 }

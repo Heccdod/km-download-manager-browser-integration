@@ -37,12 +37,19 @@ function getOrInitNativeMessagingApi() {
 export async function boot() {
     const nativeMessagingApi = getOrInitNativeMessagingApi()
 
-    _isNativeMessagingSupported = await nativeMessagingApi.test()
-    if (isNativeMessagingSupported()) {
-        console.log("Native messaging is available")
-    } else {
-        console.log("Native messaging is not available!")
-    }
+    // 非阻塞后台检测 Native Messaging 可用性，避免阻塞 MV3 监听器注册与常规路径就绪
+    nativeMessagingApi.test()
+        .then((supported) => {
+            _isNativeMessagingSupported = supported
+            if (isNativeMessagingSupported()) {
+                console.log("Native messaging is available")
+            } else {
+                console.log("Native messaging is not available!")
+            }
+        })
+        .catch(() => {
+            _isNativeMessagingSupported = false
+        })
 
     Configs.getOnChanged()
         .pipe(map((config) => config.port))
