@@ -51,7 +51,7 @@ export default defineExtensionEntry()
             disposable.add(initializeOptions())
             redirectDownloadLinksToMe()
             receiveMessageFromContentScripts()
-            console.log("ab dm extension loaded successfully")
+            console.log("km dm extension loaded successfully")
         } catch (e) {
             console.log("extension loading fail", e)
             throw e

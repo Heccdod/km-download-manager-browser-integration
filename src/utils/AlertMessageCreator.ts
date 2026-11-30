@@ -1,5 +1,5 @@
 export function createAlertStringForMyExtension(
     message: string,
 ){
-    return `AB Download Manager\n${message}`;
+    return `KM Download Manager\n${message}`;
 }

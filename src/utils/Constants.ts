@@ -1,9 +1,9 @@
-const website = "https://abdownloadmanager.com"
+const website = "https://github.com/Heccdod/km-download-manager"
 export default {
-    packageName: "com.abdownloadmanager",
-    defaultPort: 15151,
+    packageName: "com.kmdownloadmanager",
+    defaultPort: 15152,
     website: website,
-    downloadAppUrl: `${website}/#download`,
-    repository: "https://github.com/amir1376/ab-download-manager",
+    downloadAppUrl: `${website}/releases`,
+    repository: "https://github.com/Heccdod/km-download-manager",
     authHeaderName: "X-Api-Key"
 }

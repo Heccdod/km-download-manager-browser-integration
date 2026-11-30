@@ -33,7 +33,7 @@ export function getBaseManifest() {
 
 export function getBrowserActionInfo(){
     return  {
-        default_title: "AB Download Manager",
+        default_title: "KM Download Manager",
         default_popup: "src/entrypoint/BrowserAction/index.html",
     }
 }

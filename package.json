@@ -1,11 +1,11 @@
 {
-  "name": "ab-download-manager-browser-integration",
+  "name": "km-download-manager-browser-integration",
   "version": "1.5.2",
-  "displayName": "AB Download Manager Browser Integration",
-  "author": "AmirHossein Abdolmotallebi",
-  "description": "Download files with AB Download Manager app",
-  "repository": "https://github.com/amir1376/ab-download-manager-browser-integration",
-  "homepage": "https://abdownloadmanager.com",
+  "displayName": "KM Download Manager Browser Integration",
+  "author": "Heccdod (based on AmirHossein Abdolmotallebi)",
+  "description": "Download files with KM Download Manager app",
+  "repository": "https://github.com/Heccdod/km-download-manager-browser-integration",
+  "homepage": "https://github.com/Heccdod/km-download-manager",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
