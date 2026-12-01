@@ -11,7 +11,6 @@ import {AppIcon, SettingsIcon} from "~/components/ReactIcons";
 import {sendMessage} from "webext-bridge/options"
 import {arrayEquals} from "~/utils/ArrayUtils";
 import browser from "webextension-polyfill";
-import Constants from "~/utils/Constants";
 import classNames from "classnames";
 import {isBlank} from "~/utils/StringUtils";
 import AutoGrowingTextarea from "~/optionsui/AutoGrowingTextarea";
@@ -230,10 +229,9 @@ const App: React.FC<{
         vm.addEventListener(listener)
         return () => vm.removeEventListener(listener)
     });
-    return <div data-theme="dark" className="w-96 m-auto">
+    return <div data-theme="dark" className="w-96 m-auto pb-6">
         <Header language={language}/>
         <SettingsSection vm={vm}/>
-        <Footer language={language}/>
     </div>
 })
 
@@ -245,36 +243,6 @@ function Header(
     return <div className="p-4 flex flex-col justify-center items-center space-y-4">
         <AppIcon className="w-16 h-16"/>
         <span>{t("option_ui_title", undefined, props.language)}</span>
-    </div>
-}
-
-function Footer(
-    props: {
-        language: Configs.LanguageOption
-    }
-) {
-    return <div className="p-4 flex flex-col justify-center items-center space-y-4">
-        <span className="">
-            {t("note_about_app_must_be_installed_first", undefined, props.language)}
-            {" "}<a target="_blank"
-                    className="link link-primary"
-                    href={Constants.downloadAppUrl}>
-            {<span>{t("download_abdm_app", undefined, props.language)
-            }</span>}
-            </a>
-        </span>
-        <Divider/>
-        <div>
-            <span>❤️ | </span>
-            <span>{t("support_by_rating", undefined, props.language)}</span>
-        </div>
-        <Divider/>
-        <div className="flex flex-row flex-wrap space-x-4">
-            <a target="_blank" className="link link-primary"
-               href={Constants.website}>{t("project_website", undefined, props.language)}</a>
-            <a target="_blank" className="link link-primary"
-               href={Constants.repository}>{t("project_source_code", undefined, props.language)}</a>
-        </div>
     </div>
 }
 
