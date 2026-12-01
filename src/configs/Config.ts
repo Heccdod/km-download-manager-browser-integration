@@ -55,11 +55,15 @@ export function getOnChanged(): Observable<Config> {
 export const MIN_ALLOWED_PORT = 1024
 export const MAX_ALLOWED_PORT = 65535
 
+export const SUPPORTED_LANGUAGES = ["auto", "zh_CN", "zh_TW", "en"] as const
+export type LanguageOption = typeof SUPPORTED_LANGUAGES[number]
+
 /**
  * ensure all keys have a catch block
  * otherwise the parse may fail!
  */
 const ConfigType = z.object({
+    language: z.enum(SUPPORTED_LANGUAGES).catch("auto"),
     autoCaptureLinks: z.boolean().catch(true),
     popupEnabled: z.boolean().catch(true),
     contextMenuEnabled: z.boolean().catch(true),

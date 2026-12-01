@@ -22,6 +22,7 @@ import {createRoot} from "react-dom/client";
 import OptionUiEntryType from "~/utils/EntryPointTypes/OptionUi/OptionUiEntryType";
 import {isModifierKey, normalizeShortcut, parseShortcut} from "~/utils/Shortcut";
 import {isMac} from "~/utils/platform/Platform";
+import {getHtmlLang, getLanguageOptionLabel, LANGUAGE_OPTIONS, resolveLocale, t} from "~/i18n/I18n";
 
 class ToolsViewModelEvent {
 }
@@ -68,6 +69,9 @@ class ToolsViewModel extends EventAwareViewModel<ToolsViewModelEvent> implements
     }
 
     @observable
+    language!: Configs.LanguageOption
+
+    @observable
     popupEnabled!: boolean
 
     @observable
@@ -107,6 +111,10 @@ class ToolsViewModel extends EventAwareViewModel<ToolsViewModelEvent> implements
 
     @observable
     bypassShortcut!: string
+
+    setLanguage(value: Configs.LanguageOption) {
+        Configs.setConfigItem("language", value)
+    }
 
     setAutoCaptureLinks(value: boolean) {
         Configs.setConfigItem("autoCaptureLinks", value)
@@ -191,19 +199,26 @@ const App: React.FC<{
     vm: ToolsViewModel
 }> = observer((props) => {
     const vm = useViewModel(() => props.vm)
+    const language = vm.language
+    useEffect(() => {
+        document.title = t("option_ui_title", undefined, language)
+        document.documentElement.lang = getHtmlLang(resolveLocale(language))
+    }, [language])
     useEffect(() => {
         const listener = (event: ToolsViewModelEvent) => {
             if (event instanceof PortTestResult) {
                 let str = ""
                 if (event.isSuccess) {
-                    str += browser.i18n.getMessage(
+                    str += t(
                         "config_port_connection_success",
-                        [`${event.port}`]
+                        [`${event.port}`],
+                        vm.language
                     )
                 } else {
-                    str += browser.i18n.getMessage(
+                    str += t(
                         "config_port_connection_fail",
-                        [`${event.port}`]
+                        [`${event.port}`],
+                        vm.language
                     )
                     if (event.message) {
                         str += `\n${event.message}`
@@ -216,54 +231,68 @@ const App: React.FC<{
         return () => vm.removeEventListener(listener)
     });
     return <div data-theme="dark" className="w-96 m-auto">
-        <Header/>
+        <Header language={language}/>
         <SettingsSection vm={vm}/>
-        <Footer/>
+        <Footer language={language}/>
     </div>
 })
 
-function Header() {
+function Header(
+    props: {
+        language: Configs.LanguageOption
+    }
+) {
     return <div className="p-4 flex flex-col justify-center items-center space-y-4">
         <AppIcon className="w-16 h-16"/>
-        <span>{browser.i18n.getMessage("option_ui_title")}</span>
+        <span>{t("option_ui_title", undefined, props.language)}</span>
     </div>
 }
 
-function Footer() {
+function Footer(
+    props: {
+        language: Configs.LanguageOption
+    }
+) {
     return <div className="p-4 flex flex-col justify-center items-center space-y-4">
         <span className="">
-            {browser.i18n.getMessage("note_about_app_must_be_installed_first")}
+            {t("note_about_app_must_be_installed_first", undefined, props.language)}
             {" "}<a target="_blank"
                     className="link link-primary"
                     href={Constants.downloadAppUrl}>
-            {<span>{browser.i18n.getMessage("download_abdm_app")
+            {<span>{t("download_abdm_app", undefined, props.language)
             }</span>}
             </a>
         </span>
         <Divider/>
         <div>
             <span>❤️ | </span>
-            <span>{browser.i18n.getMessage("support_by_rating")}</span>
+            <span>{t("support_by_rating", undefined, props.language)}</span>
         </div>
         <Divider/>
         <div className="flex flex-row flex-wrap space-x-4">
             <a target="_blank" className="link link-primary"
-               href={Constants.website}>{browser.i18n.getMessage("project_website")}</a>
+               href={Constants.website}>{t("project_website", undefined, props.language)}</a>
             <a target="_blank" className="link link-primary"
-               href={Constants.repository}>{browser.i18n.getMessage("project_source_code")}</a>
+               href={Constants.repository}>{t("project_source_code", undefined, props.language)}</a>
         </div>
     </div>
 }
 
 const SettingsSection: React.FC<{ vm: ToolsViewModel }> = observer((props) => {
     const vm = props.vm
+    const language = vm.language
     return <div className="bg-base-200">
         <div className="p-4 flex flex-row flex-nowrap items-center space-x-4">
             <SettingsIcon className="w-8 h-8"/>
-            <span>{browser.i18n.getMessage("settings")}</span>
+            <span>{t("settings", undefined, language)}</span>
         </div>
 
         <div className="p-4 bg-base-200 shadow">
+            <LanguageSection
+                language={language}
+                setLanguage={(v) => vm.setLanguage(v)}
+            />
+            <Divider/>
             <AutoCaptureSection
                 value={vm.autoCaptureLinks}
                 toggle={(v) => vm.setAutoCaptureLinks(v)}
@@ -342,6 +371,35 @@ function OptionItem(
     </div>
 }
 
+function LanguageSection(
+    props: {
+        language: Configs.LanguageOption,
+        setLanguage: (v: Configs.LanguageOption) => void,
+    }
+) {
+    return <OptionItem
+        title={
+            <div>{t("config_language", undefined, props.language)}</div>
+        }
+        toggle={
+            <select
+                value={props.language}
+                onChange={(event) => props.setLanguage(event.target.value as Configs.LanguageOption)}
+                className="select select-sm select-bordered"
+            >
+                {LANGUAGE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                        {getLanguageOptionLabel(option, props.language)}
+                    </option>
+                ))}
+            </select>
+        }
+        description={
+            <div>{t("config_language_description", undefined, props.language)}</div>
+        }
+    />
+}
+
 function ShowPopupSection(
     props: {
         value: boolean,
@@ -350,14 +408,14 @@ function ShowPopupSection(
 ) {
     return <OptionItem
         title={
-            <div>{browser.i18n.getMessage("config_show_popups")}</div>
+            <div>{t("config_show_popups")}</div>
         }
         toggle={
             <input checked={props.value} onChange={event => props.toggle(event.target.checked)} type="checkbox"
                    className="checkbox"/>
         }
         description={
-            <div>{browser.i18n.getMessage("config_show_popups_description")}</div>
+            <div>{t("config_show_popups_description")}</div>
         }
     />
 }
@@ -370,14 +428,14 @@ function ContextMenuEnabledSection(
 ) {
     return <OptionItem
         title={
-            <div>{browser.i18n.getMessage("config_context_menu")}</div>
+            <div>{t("config_context_menu")}</div>
         }
         toggle={
             <input checked={props.value} onChange={event => props.toggle(event.target.checked)} type="checkbox"
                    className="checkbox"/>
         }
         description={
-            <div>{browser.i18n.getMessage("config_context_menu_description")}</div>
+            <div>{t("config_context_menu_description")}</div>
         }
     />
 }
@@ -393,7 +451,7 @@ function SilentDownloadSection(
     return <div>
         <OptionItem
             title={
-                <div>{browser.i18n.getMessage("config_silent_add_download")}</div>
+                <div>{t("config_silent_add_download")}</div>
             }
             toggle={
                 <input checked={props.silentAddEnabled}
@@ -401,14 +459,14 @@ function SilentDownloadSection(
                        className="checkbox"/>
             }
             description={
-                <div>{browser.i18n.getMessage("config_silent_add_download_description")}</div>
+                <div>{t("config_silent_add_download_description")}</div>
             }
         />
         <OptionItem
             className="px-4 pt-4"
             enabled={props.silentAddEnabled}
             title={
-                <div>{browser.i18n.getMessage("config_silent_start_download")}</div>
+                <div>{t("config_silent_start_download")}</div>
             }
             toggle={
                 <input
@@ -427,7 +485,7 @@ function SilentDownloadSection(
                 />
             }
             description={
-                <div>{browser.i18n.getMessage("config_silent_start_download_description")}</div>
+                <div>{t("config_silent_start_download_description")}</div>
             }
         />
     </div>
@@ -485,7 +543,7 @@ function AutoCaptureSection(
 
     return <OptionItem
         title={
-            <div>{browser.i18n.getMessage("config_auto_capture_links")}</div>
+            <div>{t("config_auto_capture_links")}</div>
         }
         toggle={
             <input checked={props.value} onChange={event => props.toggle(event.target.checked)} type="checkbox"
@@ -493,7 +551,7 @@ function AutoCaptureSection(
         }
         description={
             <div className="flex flex-col">
-                <div>{browser.i18n.getMessage("config_auto_capture_links_description")}</div>
+                <div>{t("config_auto_capture_links_description")}</div>
                 <div className="mt-2"/>
                 <AutoGrowingTextarea
                     className="textarea"
@@ -507,14 +565,14 @@ function AutoCaptureSection(
                         <div
                             onClick={() => props.setFileTypes(props.defaultFileTypes)}
                             className="link">
-                            {browser.i18n.getMessage("reset_to_default")}
+                            {t("reset_to_default")}
                         </div>
                     )
                 }
                 <div className="mt-2"/>
-                <div>{browser.i18n.getMessage("config_auto_capture_links_file_extensions_description")}</div>
+                <div>{t("config_auto_capture_links_file_extensions_description")}</div>
                 <div className="mt-3"/>
-                <div>Ignored Url patterns</div>
+                <div>{t("config_blacklisted_urls_title")}</div>
                 <div className="mt-2"/>
                 <AutoGrowingTextarea
                     className="textarea"
@@ -528,33 +586,33 @@ function AutoCaptureSection(
                         <div
                             onClick={() => props.setBlacklistedUrls(props.defaultBlacklistedUrls)}
                             className="link">
-                            {browser.i18n.getMessage("reset_to_default")}
+                            {t("reset_to_default")}
                         </div>
                     )
                 }
                 <div className="mt-2"/>
-                <div>{browser.i18n.getMessage("config_blacklisted_urls_description")}</div>
+                <div>{t("config_blacklisted_urls_description")}</div>
                 <div className="mt-3"/>
                 <div className="flex flex-col space-y-2">
-                    <label>{browser.i18n.getMessage("config_capture_file_size_limit_kb")}</label>
+                    <label>{t("config_capture_file_size_limit_kb")}</label>
                     <div className="flex items-center space-x-2">
                         <select
                             value={props.captureFileSizeMinimumKb}
                             onChange={(e) => props.setCaptureFileSizeMinimumKb(Number(e.target.value))}
                             className="select select-sm flex-1"
                         >
-                            <option value={0}>Custom / No limit</option>
+                            <option value={0}>{t("config_capture_file_size_custom_or_no_limit")}</option>
                             <option value={102400}>100 MB</option>
                             <option value={512000}>500 MB</option>
                             <option value={1048576}>1 GB</option>
                         </select>
                     </div>
                     <div className="flex items-center space-x-2">
-                        <label className="text-sm">Custom value:</label>
+                        <label className="text-sm">{t("config_capture_file_size_custom_value")}</label>
                         <input
                             type="number"
                             min={0}
-                            placeholder="Enter KB"
+                            placeholder={t("config_capture_file_size_enter_kb")}
                             value={props.captureFileSizeMinimumKb}
                             onChange={(e) => props.setCaptureFileSizeMinimumKb(Number(e.target.value || 0))}
                             className="input input-sm w-40"
@@ -564,14 +622,14 @@ function AutoCaptureSection(
                 </div>
                 <div className="mt-2"/>
                 <div className="flex flex-col space-y-2">
-                    <label>{browser.i18n.getMessage("config_bypass_shortcut")}</label>
+                    <label>{t("config_bypass_shortcut")}</label>
                     <ShortcutCapture
                         value={props.bypassShortcut}
                         defaultValue={props.defaultBypassShortcut}
                         onChange={props.setBypassShortcut}
                     />
                 </div>
-                <div>{browser.i18n.getMessage("config_bypass_shortcut_description")}</div>
+                <div>{t("config_bypass_shortcut_description")}</div>
             </div>
         }
     />
@@ -618,7 +676,7 @@ function ShortcutCapture(
                 value={isCapturing ? normalizeShortcut(heldModifiers) : props.value}
                 placeholder={
                     isCapturing
-                        ? browser.i18n.getMessage("config_press_a_key")
+                        ? t("config_press_a_key")
                         : props.value
                 }
                 onFocus={() => setIsCapturing(true)}
@@ -666,7 +724,7 @@ function ShortcutCapture(
         {
             isUnusableOnMac && (
                 <div className="text-warning">
-                    {browser.i18n.getMessage("config_bypass_shortcut_control_mac_warning")}
+                    {t("config_bypass_shortcut_control_mac_warning")}
                 </div>
             )
         }
@@ -675,7 +733,7 @@ function ShortcutCapture(
                 <div
                     onClick={() => props.defaultValue !== undefined && props.onChange(props.defaultValue)}
                     className="link">
-                    {browser.i18n.getMessage("reset_to_default")}
+                    {t("reset_to_default")}
                 </div>
             )
         }
@@ -705,7 +763,7 @@ function HttpApiSection(
     return <div>
         <OptionItem
             title={
-                <div>{browser.i18n.getMessage("config_port")}</div>
+                <div>{t("config_port")}</div>
             }
             toggle={
                 <>
@@ -722,20 +780,20 @@ function HttpApiSection(
                         }}
                         type="number" className="w-32 input"/>
                     <button onClick={() => props.onRequestTestPort()} className="btn btn-primary normal-case">
-                        {browser.i18n.getMessage("test")}
+                        {t("test")}
                     </button>
                 </>
             }
             description={
                 <div>
-                    {browser.i18n.getMessage("config_port_description")}
+                    {t("config_port_description")}
                 </div>
             }
         />
         <OptionItem
             className="px-4 pt-4"
             title={
-                <div>{browser.i18n.getMessage("config_api_key")}</div>
+                <div>{t("config_api_key")}</div>
             }
             toggle={
                 <input
@@ -750,7 +808,7 @@ function HttpApiSection(
                 />
             }
             description={
-                <div>{browser.i18n.getMessage("config_api_key_description")}</div>
+                <div>{t("config_api_key_description")}</div>
             }
         />
     </div>
@@ -764,24 +822,24 @@ function NativeMessagingSection(
     let reachableContent
     if (props.isNativeMessagingAvailable === true) {
         reachableContent = <div className="text-success font-bold">
-            {browser.i18n.getMessage("config_native_messaging_host_reachable")}
+            {t("config_native_messaging_host_reachable")}
         </div>
     }
     if (props.isNativeMessagingAvailable === false) {
         reachableContent = <div className="text-warning font-bold">
-            {browser.i18n.getMessage("config_native_messaging_host_not_reachable")}
+            {t("config_native_messaging_host_not_reachable")}
         </div>
     }
 
     return <div>
         <OptionItem
             title={
-                <div>{browser.i18n.getMessage("config_native_messaging_host")}</div>
+                <div>{t("config_native_messaging_host")}</div>
             }
             toggle={reachableContent}
             description={
                 <div>
-                    {browser.i18n.getMessage("config_native_messaging_host_description")}
+                    {t("config_native_messaging_host_description")}
                 </div>
             }
         />
@@ -796,7 +854,7 @@ function SendCookiesSection(
 ) {
     return <OptionItem
         title={
-            <div>{browser.i18n.getMessage("config_send_cookies")}</div>
+            <div>{t("config_send_cookies")}</div>
         }
         toggle={
             <input checked={props.enabled} onChange={e => props.toggle(e.target.checked)} type="checkbox"
@@ -804,7 +862,7 @@ function SendCookiesSection(
         }
         description={
             <div>
-                {browser.i18n.getMessage("config_send_cookies_descrption")}
+                {t("config_send_cookies_descrption")}
             </div>
         }
     />

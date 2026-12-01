@@ -1,0 +1,200 @@
+{
+  "selection_popup_download_selected": {
+    "message": "下載選取項目"
+  },
+  "popup_alert_no_link_detected": {
+    "message": "未偵測到連結"
+  },
+  "popup_alert_nothing_selected": {
+    "message": "請先選取內容"
+  },
+  "context_menu_download_with_abdm": {
+    "message": "使用 KMDM 下載"
+  },
+  "context_menu_download_selected_links_with_abdm": {
+    "message": "使用 KMDM 下載選取的連結"
+  },
+  "browser_action_popup_title": {
+    "message": "KMDM 快捷設定"
+  },
+  "option_ui_title": {
+    "message": "KM Download Manager 擴充功能"
+  },
+  "connection_connected": {
+    "message": "已連線"
+  },
+  "connection_not_connected": {
+    "message": "未連線"
+  },
+  "connection_checking": {
+    "message": "偵測中"
+  },
+  "config_auto_capture_links": {
+    "message": "自動擷取連結"
+  },
+  "config_auto_capture_links_description": {
+    "message": "當你在瀏覽器中點擊連結時，將自動擷取並交由應用程式下載"
+  },
+  "reset_to_default": {
+    "message": "恢復預設值"
+  },
+  "config_auto_capture_links_file_extensions_description": {
+    "message": "輸入需要擷取的副檔名，然後按 Enter 鍵"
+  },
+  "config_blacklisted_urls_description": {
+    "message": "輸入不希望擷取的網址（每行一筆，支援萬用字元 *）"
+  },
+  "config_silent_add_download": {
+    "message": "靜默新增下載"
+  },
+  "config_silent_add_download_description": {
+    "message": "在不顯示「新增下載」視窗的情況下，自動將擷取到的下載加入下載清單"
+  },
+  "config_silent_start_download": {
+    "message": "靜默開始下載"
+  },
+  "config_silent_start_download_description": {
+    "message": "在不顯示「新增下載」視窗的情況下，自動開始擷取到的下載"
+  },
+  "config_show_popups": {
+    "message": "顯示懸浮彈窗"
+  },
+  "config_show_popups_description": {
+    "message": "當選取的內容包含連結時顯示懸浮彈窗"
+  },
+  "config_context_menu": {
+    "message": "加入右鍵選單"
+  },
+  "config_context_menu_description": {
+    "message": "在右鍵選單中加入「使用 KMDM 下載」"
+  },
+  "config_native_messaging_host": {
+    "message": "原生訊息通訊 (Native Messaging)"
+  },
+  "config_native_messaging_host_description": {
+    "message": "當擴充功能攔截到新的下載時，即使桌面應用程式尚未執行，也會自動啟動應用程式。"
+  },
+  "config_native_messaging_host_reachable": {
+    "message": "主機可連線"
+  },
+  "config_native_messaging_host_not_reachable": {
+    "message": "主機無法連線"
+  },
+  "config_port": {
+    "message": "連接埠"
+  },
+  "config_port_description": {
+    "message": "請確保此連接埠與應用程式設定中的數值一致，否則擴充功能將無法正常運作"
+  },
+  "config_api_key": {
+    "message": "API 金鑰"
+  },
+  "config_api_key_description": {
+    "message": "若你在應用程式設定中啟用了 API 金鑰驗證，請將產生的金鑰貼到此處。"
+  },
+  "config_port_connection_success": {
+    "message": "連線成功\n連接埠 ($port$) 已連線",
+    "placeholders": {
+      "port": {
+        "content": "$1",
+        "example": "15152"
+      }
+    }
+  },
+  "config_port_connection_fail": {
+    "message": "連線失敗\n連接埠 ($port$) 未連線",
+    "placeholders": {
+      "port": {
+        "content": "$1",
+        "example": "15152"
+      }
+    }
+  },
+  "config_send_cookies": {
+    "message": "傳送 Cookie"
+  },
+  "config_send_cookies_descrption": {
+    "message": "注意：若你處於不受信任的環境中，請勿勾選此項"
+  },
+  "browser_action_more_settings": {
+    "message": "更多設定"
+  },
+  "connection_error_api_error": {
+    "message": "應用程式 API 發生問題，請確保桌面應用程式與瀏覽器擴充功能皆已更新至最新版本"
+  },
+  "connection_error_network_error": {
+    "message": "無法連線至應用程式，請確認已安裝並啟動應用程式，且在設定中開啟了「瀏覽器整合」功能"
+  },
+  "settings": {
+    "message": "設定"
+  },
+  "test": {
+    "message": "測試"
+  },
+  "note_about_app_must_be_installed_first": {
+    "message": "為確保此擴充功能正常運作，請確認已安裝 KM Download Manager；若尚未安裝，請前往："
+  },
+  "download_abdm_app": {
+    "message": "下載應用程式"
+  },
+  "project_website": {
+    "message": "專案網站"
+  },
+  "support_by_rating": {
+    "message": "若你喜歡這項作品，別忘了透過評論或評分支持我，也歡迎分享給朋友"
+  },
+  "project_source_code": {
+    "message": "專案原始碼"
+  },
+  "abdm_notification_title": {
+    "message": "KM Download Manager"
+  },
+  "abdm_notification_download_captured_silently": {
+    "message": "已靜默擷取下載"
+  },
+  "download_media_title": {
+    "message": "使用 KMDM 下載"
+  },
+  "config_capture_file_size_limit_kb": {
+    "message": "最小擷取檔案大小 (KB)"
+  },
+  "config_capture_file_size_limit_kb_description": {
+    "message": "僅擷取大於或等於此數值（KB）的檔案。設為 0 表示擷取所有大小。"
+  },
+  "config_bypass_shortcut": {
+    "message": "略過擷取快速鍵"
+  },
+  "config_press_a_key": {
+    "message": "請按下一個按鍵或組合鍵..."
+  },
+  "config_bypass_shortcut_control_mac_warning": {
+    "message": "在 macOS 上，Control + 點擊為右鍵點擊，頁面無法收到點擊事件，請改選其他按鍵。"
+  },
+  "config_bypass_shortcut_description": {
+    "message": "啟用「自動擷取連結」後，按住此快速鍵再點擊下載連結，將改用瀏覽器內建方式下載。"
+  },
+  "config_language": {
+    "message": "語言"
+  },
+  "config_language_description": {
+    "message": "選擇擴充功能介面、右鍵選單與通知的顯示語言"
+  },
+  "config_language_auto": {
+    "message": "自動（跟隨瀏覽器）"
+  },
+  "config_blacklisted_urls_title": {
+    "message": "忽略的網址規則"
+  },
+  "config_capture_file_size_custom_or_no_limit": {
+    "message": "自訂 / 不限制"
+  },
+  "config_capture_file_size_custom_value": {
+    "message": "自訂數值："
+  },
+  "config_capture_file_size_enter_kb": {
+    "message": "輸入 KB"
+  },
+  "media_popup_unnamed_media": {
+    "message": "未命名媒體"
+  }
+}

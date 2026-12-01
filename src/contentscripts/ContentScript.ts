@@ -7,25 +7,25 @@ import * as HoldingKeyTracker from "~/utils/HoldingKeyTracker"
 import * as Configs from "~/configs/Config"
 import {run} from "~/utils/ScopeFunctions";
 import {onMessage} from "webext-bridge/content-script"
-import browser from "webextension-polyfill";
 import {createAlertStringForMyExtension} from "~/utils/AlertMessageCreator";
 import {addDownloads} from "~/contentscripts/AddDownloads";
 import {sendMessage} from "webext-bridge/content-script";
 import {DefinedCommands} from "~/message/Commands";
 import {defineExtensionEntry} from "~/utils/DefineExtensionEntry";
 import ContentScriptEntryType from "~/utils/EntryPointTypes/ContentScript/ContentScriptEntryType";
+import {t} from "~/i18n/I18n";
 
 const showPopupDelayed = debounce(500)
 
 async function checkAndReportLinks() {
     const selection = window.getSelection();
     if (selection == null) {
-        alert(createAlertStringForMyExtension(browser.i18n.getMessage("popup_alert_nothing_selected")))
+        alert(createAlertStringForMyExtension(t("popup_alert_nothing_selected")))
         return
     }
     let downloadItems = getLinksFromSelection(selection)
     if (downloadItems.length == 0) {
-        alert(createAlertStringForMyExtension(browser.i18n.getMessage("popup_alert_no_link_detected")))
+        alert(createAlertStringForMyExtension(t("popup_alert_no_link_detected")))
         return
     }
     await addDownloads(downloadItems)

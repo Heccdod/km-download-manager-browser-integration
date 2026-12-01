@@ -1,0 +1,200 @@
+{
+  "selection_popup_download_selected": {
+    "message": "下载选中项"
+  },
+  "popup_alert_no_link_detected": {
+    "message": "未检测到链接"
+  },
+  "popup_alert_nothing_selected": {
+    "message": "请先选择内容"
+  },
+  "context_menu_download_with_abdm": {
+    "message": "使用 KMDM 下载"
+  },
+  "context_menu_download_selected_links_with_abdm": {
+    "message": "使用 KMDM 下载选中链接"
+  },
+  "browser_action_popup_title": {
+    "message": "KMDM 快捷设置"
+  },
+  "option_ui_title": {
+    "message": "KM Download Manager 扩展"
+  },
+  "connection_connected": {
+    "message": "已连接"
+  },
+  "connection_not_connected": {
+    "message": "未连接"
+  },
+  "connection_checking": {
+    "message": "正在检测"
+  },
+  "config_auto_capture_links": {
+    "message": "自动捕获链接"
+  },
+  "config_auto_capture_links_description": {
+    "message": "当你在浏览器中点击链接时，将自动捕获并交由应用下载"
+  },
+  "reset_to_default": {
+    "message": "恢复默认"
+  },
+  "config_auto_capture_links_file_extensions_description": {
+    "message": "输入需要捕获的文件扩展名，然后按回车确认"
+  },
+  "config_blacklisted_urls_description": {
+    "message": "输入不需要捕获的网址（每行一条，支持通配符 *）"
+  },
+  "config_silent_add_download": {
+    "message": "静默添加下载"
+  },
+  "config_silent_add_download_description": {
+    "message": "在不弹出“添加下载”窗口的情况下，自动将捕获到的下载添加到下载列表"
+  },
+  "config_silent_start_download": {
+    "message": "静默开始下载"
+  },
+  "config_silent_start_download_description": {
+    "message": "在不弹出“添加下载”窗口的情况下，自动开始捕获到的下载"
+  },
+  "config_show_popups": {
+    "message": "显示悬浮弹窗"
+  },
+  "config_show_popups_description": {
+    "message": "当选中的内容包含链接时显示悬浮弹窗"
+  },
+  "config_context_menu": {
+    "message": "添加到右键菜单"
+  },
+  "config_context_menu_description": {
+    "message": "在浏览器右键菜单中添加“使用 KMDM 下载”"
+  },
+  "config_native_messaging_host": {
+    "message": "原生消息通信 (Native Messaging)"
+  },
+  "config_native_messaging_host_description": {
+    "message": "当扩展拦截到新的下载时，即使桌面端应用尚未运行，也会自动启动应用。"
+  },
+  "config_native_messaging_host_reachable": {
+    "message": "主机可用"
+  },
+  "config_native_messaging_host_not_reachable": {
+    "message": "主机不可用"
+  },
+  "config_port": {
+    "message": "端口"
+  },
+  "config_port_description": {
+    "message": "请确保此处端口与应用设置中的端口一致，否则扩展将无法正常工作"
+  },
+  "config_api_key": {
+    "message": "API 密钥"
+  },
+  "config_api_key_description": {
+    "message": "如果你在应用设置中启用了 API 密钥认证，请将生成的密钥粘贴到此处。"
+  },
+  "config_port_connection_success": {
+    "message": "连接成功\n端口 ($port$) 已连接",
+    "placeholders": {
+      "port": {
+        "content": "$1",
+        "example": "15152"
+      }
+    }
+  },
+  "config_port_connection_fail": {
+    "message": "连接失败\n端口 ($port$) 未连接",
+    "placeholders": {
+      "port": {
+        "content": "$1",
+        "example": "15152"
+      }
+    }
+  },
+  "config_send_cookies": {
+    "message": "发送 Cookie"
+  },
+  "config_send_cookies_descrption": {
+    "message": "注意：如果你处于不受信任的环境中，请勿勾选此项"
+  },
+  "browser_action_more_settings": {
+    "message": "更多设置"
+  },
+  "connection_error_api_error": {
+    "message": "应用 API 出现问题，请确保桌面端应用和浏览器扩展均已更新至最新版本"
+  },
+  "connection_error_network_error": {
+    "message": "无法连接到桌面端应用，请确认应用已安装并正在运行，同时在应用设置中开启了“浏览器集成”功能"
+  },
+  "settings": {
+    "message": "设置"
+  },
+  "test": {
+    "message": "测试"
+  },
+  "note_about_app_must_be_installed_first": {
+    "message": "为确保此扩展正常工作，请确认已安装 KM Download Manager；如尚未安装，请前往："
+  },
+  "download_abdm_app": {
+    "message": "下载应用"
+  },
+  "project_website": {
+    "message": "项目主页"
+  },
+  "support_by_rating": {
+    "message": "如果你喜欢这个工具，别忘了通过评论或评分支持我，也欢迎分享给你的朋友"
+  },
+  "project_source_code": {
+    "message": "项目源码"
+  },
+  "abdm_notification_title": {
+    "message": "KM Download Manager"
+  },
+  "abdm_notification_download_captured_silently": {
+    "message": "已静默捕获下载"
+  },
+  "download_media_title": {
+    "message": "使用 KMDM 下载"
+  },
+  "config_capture_file_size_limit_kb": {
+    "message": "最小捕获文件大小 (KB)"
+  },
+  "config_capture_file_size_limit_kb_description": {
+    "message": "仅捕获大于或等于此大小（KB）的文件。设为 0 表示捕获所有大小的文件。"
+  },
+  "config_bypass_shortcut": {
+    "message": "绕过捕获快捷键"
+  },
+  "config_press_a_key": {
+    "message": "请按下一个键或组合键..."
+  },
+  "config_bypass_shortcut_control_mac_warning": {
+    "message": "在 macOS 上，Control + 点击等同于右键菜单，页面将无法收到点击事件，请选择其他按键。"
+  },
+  "config_bypass_shortcut_description": {
+    "message": "启用“自动捕获链接”后，按住此快捷键再点击下载链接，将改用浏览器自带方式进行下载。"
+  },
+  "config_language": {
+    "message": "语言"
+  },
+  "config_language_description": {
+    "message": "选择扩展界面、右键菜单和通知的显示语言"
+  },
+  "config_language_auto": {
+    "message": "自动（跟随浏览器）"
+  },
+  "config_blacklisted_urls_title": {
+    "message": "忽略的网址规则"
+  },
+  "config_capture_file_size_custom_or_no_limit": {
+    "message": "自定义 / 不限制"
+  },
+  "config_capture_file_size_custom_value": {
+    "message": "自定义值："
+  },
+  "config_capture_file_size_enter_kb": {
+    "message": "输入 KB"
+  },
+  "media_popup_unnamed_media": {
+    "message": "未命名媒体"
+  }
+}

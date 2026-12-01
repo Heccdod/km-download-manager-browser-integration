@@ -6,6 +6,7 @@ import {addDownload, getHeadersForUrl} from "~/background/actions";
 import {DefinedCommands} from "~/message/Commands";
 import {distinctUntilChanged, map} from "rxjs";
 import {DisposablePossibleType} from "~/utils/disposable";
+import {t} from "~/i18n/I18n";
 
 const optionIds = Object.freeze({
     downloadWithAbDm: "download-with-ab-dm",
@@ -19,14 +20,14 @@ async function recreateOptions(
     if (contextMenuEnabled) {
         browser.contextMenus.create({
             id: optionIds.downloadSelectedWithAbDm,
-            title: browser.i18n.getMessage("context_menu_download_selected_links_with_abdm"),
+            title: t("context_menu_download_selected_links_with_abdm"),
             contexts: [
                 "selection"
             ]
         })
         browser.contextMenus.create({
             id: optionIds.downloadWithAbDm,
-            title: browser.i18n.getMessage("context_menu_download_with_abdm"),
+            title: t("context_menu_download_with_abdm"),
             contexts: [
                 "link", "audio", "video", "image"
             ]
@@ -82,12 +83,21 @@ function createOnCLickHandlers() {
     })
 }
 
+let menuUpdateChain: Promise<void> = Promise.resolve()
+
 function updateOptionsOnConfigChanges() {
     return Configs.getOnChanged()
-        .pipe(map(value => value.contextMenuEnabled))
-        .pipe(distinctUntilChanged())
-        .subscribe(async (enabled) => {
-            await recreateOptions(enabled)
+        .pipe(map(value => ({
+            contextMenuEnabled: value.contextMenuEnabled,
+            language: value.language,
+        })))
+        .pipe(distinctUntilChanged(
+            (prev, curr) => prev.contextMenuEnabled === curr.contextMenuEnabled && prev.language === curr.language
+        ))
+        .subscribe(({contextMenuEnabled}) => {
+            menuUpdateChain = menuUpdateChain
+                .then(() => recreateOptions(contextMenuEnabled))
+                .catch((e) => console.error("failed to update context menus", e))
         })
 }
 

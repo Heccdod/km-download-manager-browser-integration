@@ -1,4 +1,4 @@
-import React, {ReactNode} from "react";
+import React, {ReactNode, useEffect} from "react";
 import "~/assets/css/styles.css"
 import {BaseViewModel, useViewModel} from "~/base/BaseViewModel";
 import {action, makeObservable, observable} from "mobx";
@@ -12,6 +12,7 @@ import {DefinedCommands} from "~/message/Commands";
 import {defineExtensionEntry} from "~/utils/DefineExtensionEntry";
 import {createRoot} from "react-dom/client";
 import BrowserActionEntryType from "~/utils/EntryPointTypes/BrowserAction/BrowserActionEntryType";
+import {getHtmlLang, getLanguageOptionLabel, LANGUAGE_OPTIONS, resolveLocale, t} from "~/i18n/I18n";
 
 class BrowserActionViewModel extends BaseViewModel {
     private readonly keys: string[]
@@ -29,6 +30,7 @@ class BrowserActionViewModel extends BaseViewModel {
 
     protected setUp() {
         Configs.getOnChanged().subscribe((config) => {
+            this.language = config.language
             this.autoCaptureLinks = config.autoCaptureLinks
             this.popupEnabled = config.popupEnabled
             this.silentAddDownload = config.silentAddDownload
@@ -44,6 +46,8 @@ class BrowserActionViewModel extends BaseViewModel {
     }
 
     @observable
+    language!: Configs.LanguageOption
+    @observable
     popupEnabled!: boolean
     @observable
     autoCaptureLinks!: boolean
@@ -56,6 +60,10 @@ class BrowserActionViewModel extends BaseViewModel {
     @action
     setCanReachable(value: boolean) {
         this.canReachable = value
+    }
+
+    setLanguage(value: Configs.LanguageOption) {
+        Configs.setConfigItem("language", value)
     }
 
     setAutoCaptureLinks(value: boolean) {
@@ -73,11 +81,15 @@ class BrowserActionViewModel extends BaseViewModel {
 }
 
 
-function MoreSettings() {
+function MoreSettings(
+    props: {
+        language: Configs.LanguageOption
+    }
+) {
     return <OptionItem
         onClick={() => browser.runtime.openOptionsPage()}
         left={
-            browser.i18n.getMessage("browser_action_more_settings")
+            t("browser_action_more_settings", undefined, props.language)
         }
         right={
             <SettingsIcon className="w-6 h-6"/>
@@ -86,9 +98,34 @@ function MoreSettings() {
 
 }
 
+function LanguageQuickSection(
+    props: {
+        language: Configs.LanguageOption,
+        setLanguage: (v: Configs.LanguageOption) => void,
+    }
+) {
+    return <div className="flex flex-row items-center select-none px-4 py-4">
+        <div className="mr-3">{t("config_language", undefined, props.language)}</div>
+        <div className="flex-grow min-w-[1rem]"></div>
+        <select
+            value={props.language}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => props.setLanguage(e.target.value as Configs.LanguageOption)}
+            className="select select-xs select-bordered"
+        >
+            {LANGUAGE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                    {getLanguageOptionLabel(option, props.language)}
+                </option>
+            ))}
+        </select>
+    </div>
+}
+
 function Header(
     props: {
-        canReachable: boolean | null
+        canReachable: boolean | null,
+        language: Configs.LanguageOption,
     }
 ) {
     const reachable = props.canReachable
@@ -96,15 +133,15 @@ function Header(
         const commonStyles = "text-sm "
         if (reachable === true) {
             return <div className={commonStyles + "text-green-500"}>
-                {browser.i18n.getMessage("connection_connected")}
+                {t("connection_connected", undefined, props.language)}
             </div>
         } else if (reachable === false) {
             return <div className={commonStyles + "text-red-500"}>
-                {browser.i18n.getMessage("connection_not_connected")}
+                {t("connection_not_connected", undefined, props.language)}
             </div>
         } else {
             return <div className={commonStyles + ""}>
-                {browser.i18n.getMessage("connection_checking")}...
+                {t("connection_checking", undefined, props.language)}...
             </div>
         }
     })
@@ -114,7 +151,7 @@ function Header(
         <AppIcon className="w-8 h-8"/>
         <div className="min-w-[1rem] flex-1"/>
         <div>
-            <span>{browser.i18n.getMessage("browser_action_popup_title")}</span>
+            <span>{t("browser_action_popup_title", undefined, props.language)}</span>
             {status}
         </div>
     </div>
@@ -124,13 +161,19 @@ const BrowserActionUi: React.FC<{
     vm: BrowserActionViewModel
 }> = observer((props) => {
     const vm = useViewModel(() => props.vm)
+    const language = vm.language
+    useEffect(() => {
+        document.title = t("browser_action_popup_title", undefined, language)
+        document.documentElement.lang = getHtmlLang(resolveLocale(language))
+    }, [language])
     return <div data-theme="dark" className="m-auto w-max">
-        <Header canReachable={vm.canReachable}/>
+        <Header canReachable={vm.canReachable} language={language}/>
         <div className="bg-base-200 shadow">
-            <AutoCaptureSection enabled={vm.autoCaptureLinks} toggle={(v) => vm.setAutoCaptureLinks(v)}/>
-            <EnableSection enabled={vm.popupEnabled} toggle={(v) => vm.setPopupEnabled(v)}/>
-            <SilentAddDownload enabled={vm.silentAddDownload} toggle={(v) => vm.setSilentAddDownload(v)}/>
-            <MoreSettings/>
+            <AutoCaptureSection enabled={vm.autoCaptureLinks} language={language} toggle={(v) => vm.setAutoCaptureLinks(v)}/>
+            <EnableSection enabled={vm.popupEnabled} language={language} toggle={(v) => vm.setPopupEnabled(v)}/>
+            <SilentAddDownload enabled={vm.silentAddDownload} language={language} toggle={(v) => vm.setSilentAddDownload(v)}/>
+            <LanguageQuickSection language={language} setLanguage={(v) => vm.setLanguage(v)}/>
+            <MoreSettings language={language}/>
         </div>
     </div>
 })
@@ -159,12 +202,13 @@ function OptionItem(
 function EnableSection(
     props: {
         enabled: boolean,
+        language: Configs.LanguageOption,
         toggle: (v: boolean) => void
     }
 ) {
     return <OptionItem
         left={
-            <div>{browser.i18n.getMessage("config_show_popups")}</div>
+            <div>{t("config_show_popups", undefined, props.language)}</div>
         }
         onClick={
             () => props.toggle(!props.enabled)
@@ -172,6 +216,7 @@ function EnableSection(
         right={
             <input
                 checked={props.enabled}
+                onChange={() => {}}
                 type="checkbox"
                 className="checkbox"/>
         }
@@ -181,12 +226,13 @@ function EnableSection(
 function SilentAddDownload(
     props: {
         enabled: boolean,
+        language: Configs.LanguageOption,
         toggle: (v: boolean) => void
     }
 ) {
     return <OptionItem
         left={
-            <div>{browser.i18n.getMessage("config_silent_add_download")}</div>
+            <div>{t("config_silent_add_download", undefined, props.language)}</div>
         }
         onClick={
             () => props.toggle(!props.enabled)
@@ -194,6 +240,7 @@ function SilentAddDownload(
         right={
             <input
                 checked={props.enabled}
+                onChange={() => {}}
                 type="checkbox"
                 className="checkbox"/>
         }
@@ -203,6 +250,7 @@ function SilentAddDownload(
 function AutoCaptureSection(
     props: {
         enabled: boolean,
+        language: Configs.LanguageOption,
         toggle: (v: boolean) => void
     }
 ) {
@@ -211,10 +259,10 @@ function AutoCaptureSection(
             () => props.toggle(!props.enabled)
         }
         left={
-            <div>{browser.i18n.getMessage("config_auto_capture_links")}</div>
+            <div>{t("config_auto_capture_links", undefined, props.language)}</div>
         }
         right={
-            <input checked={props.enabled} type="checkbox"
+            <input checked={props.enabled} onChange={() => {}} type="checkbox"
                    className="checkbox"/>
         }
     />

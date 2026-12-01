@@ -172,5 +172,29 @@
   },
   "config_bypass_shortcut_description": {
     "message": "When auto-capture of download links is enabled, holding down the shortcut key and clicking on the download link uses the internal browser download method."
+  },
+  "config_language": {
+    "message": "Language"
+  },
+  "config_language_description": {
+    "message": "Choose the display language for the extension UI, context menus, and notifications"
+  },
+  "config_language_auto": {
+    "message": "Auto (Follow browser)"
+  },
+  "config_blacklisted_urls_title": {
+    "message": "Ignored URL patterns"
+  },
+  "config_capture_file_size_custom_or_no_limit": {
+    "message": "Custom / No limit"
+  },
+  "config_capture_file_size_custom_value": {
+    "message": "Custom value:"
+  },
+  "config_capture_file_size_enter_kb": {
+    "message": "Enter KB"
+  },
+  "media_popup_unnamed_media": {
+    "message": "Unnamed media"
   }
 }

@@ -1,17 +1,43 @@
 import {DownloadableMedia} from "~/media/MediaOnTab"
-import browser from "webextension-polyfill"
+import * as Configs from "~/configs/Config"
+import {distinctUntilChanged, map} from "rxjs"
+import {t} from "~/i18n/I18n"
 
 let popupEl: HTMLDivElement | null = null
 let dismissed = false
 let listVisible = false // start collapsed
 let onItemClick: ((item: DownloadableMedia) => void) | undefined
+let languageSubscribed = false
+
+function refreshPopupTitle() {
+    if (!popupEl) return
+    const titleEl = popupEl.querySelector<HTMLSpanElement>(".abdm-media-title")
+    if (titleEl) {
+        titleEl.textContent = t("download_media_title")
+    }
+}
+
+function ensureLanguageSubscription() {
+    if (languageSubscribed) return
+    languageSubscribed = true
+    try {
+        Configs.getOnChanged()
+            .pipe(map(c => c.language), distinctUntilChanged())
+            .subscribe(() => {
+                refreshPopupTitle()
+            })
+    } catch {
+        languageSubscribed = false
+    }
+}
 
 /**
  * Create the main popup element
  */
 function createPopup() {
     if (popupEl) return popupEl
-    const downloadMediaTitle = browser.i18n.getMessage("download_media_title")
+    ensureLanguageSubscription()
+    const downloadMediaTitle = t("download_media_title")
     const wrapper = document.createElement("div")
     wrapper.className = "abdm-extension"
     wrapper.style.position = "fixed"
@@ -124,7 +150,7 @@ function createPopup() {
             </svg>
       </div>
       <div class="title-wrapper">
-        <span>${downloadMediaTitle}</span>
+        <span class="abdm-media-title">${downloadMediaTitle}</span>
         (<span class="count-text">0</span>)
       </div>
       <div class="abdm-media-close-btn">
@@ -192,6 +218,7 @@ export function updatePopup(items: DownloadableMedia[]) {
     }
 
     const popup = createPopup()
+    refreshPopupTitle()
 
     const countEl = popup.querySelector<HTMLSpanElement>(".count-text")!
     countEl.textContent = String(items.length)
@@ -203,7 +230,7 @@ export function updatePopup(items: DownloadableMedia[]) {
         const el = document.createElement("div")
         el.className = "abdm-media-item"
 
-        const title = item.displayName ?? "Unnamed media"
+        const title = item.displayName ?? t("media_popup_unnamed_media")
         const details = [
             item.duration,
             item.size,
