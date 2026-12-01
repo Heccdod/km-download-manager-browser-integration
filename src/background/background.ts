@@ -1,6 +1,7 @@
 import {initializeOptions} from "~/contextmenus/ContextMenus";
 import * as backend from "~/backend/Backend"
 import * as Backend from "~/backend/Backend"
+import {startConfigSyncService, syncNow} from "~/backend/ConfigSyncService";
 import {onMessage} from "webext-bridge/background";
 import {addDownload, getHeadersForUrls} from "~/background/actions";
 import {keepListeningToEvents} from "~/utils/extension-api";
@@ -36,6 +37,9 @@ function receiveMessageFromContentScripts() {
     onMessage(DefinedCommands.GET_PLATFORM, async () => {
         return await platformInfoProvider.getPlatformInfo()
     })
+    onMessage(DefinedCommands.SYNC_WITH_APP, async () => {
+        return await syncNow(false)
+    })
 }
 
 export default defineExtensionEntry()
@@ -47,6 +51,7 @@ export default defineExtensionEntry()
                 disposable.add(keepListeningToEvents())
             }
             await Backend.boot()
+            disposable.add(startConfigSyncService())
             disposable.add(initializeOptions())
             receiveMessageFromContentScripts()
             console.log("km dm extension loaded successfully")

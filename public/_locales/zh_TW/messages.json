@@ -196,5 +196,40 @@
   },
   "media_popup_unnamed_media": {
     "message": "未命名媒體"
+  },
+  "config_app_sync": {
+    "message": "與本機 KMDM 同步設定"
+  },
+  "config_app_sync_description": {
+    "message": "與本機 KM Download Manager 桌面端保持語言、深淺主題與連結擷取規則雙向同步（連接埠與 API 金鑰僅保留於本機）"
+  },
+  "config_app_sync_language": {
+    "message": "同步桌面端語言"
+  },
+  "config_app_sync_theme": {
+    "message": "同步桌面端淺色 / 深色主題"
+  },
+  "config_app_sync_now": {
+    "message": "立即同步"
+  },
+  "config_app_sync_syncing": {
+    "message": "正在同步..."
+  },
+  "config_app_sync_last_synced": {
+    "message": "上次同步：$time$ (v$version$)",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      },
+      "version": {
+        "content": "$2"
+      }
+    }
+  },
+  "config_app_sync_never": {
+    "message": "尚未與桌面端同步"
+  },
+  "config_app_sync_error": {
+    "message": "同步失敗（請確認本機桌面端已啟動且連接埠/金鑰相符）"
   }
 }

@@ -3,6 +3,7 @@ import {run} from "~/utils/ScopeFunctions";
 import * as Configs from "~/configs/Config"
 import {DownloadRequestItem} from "~/interfaces/DownloadRequestItem";
 import {DownloadRequestOptions} from "~/interfaces/DownloadRequestOptions";
+import {ExtensionSyncProfile, PutSyncConfigResult, SyncConfigResponse} from "~/interfaces/SyncConfig";
 import Constants from "~/utils/Constants";
 import {IAppApi} from "~/backend/IAppApi";
 import {NativeMessagingApi} from "~/backend/NativeMessagingApi";
@@ -137,6 +138,18 @@ export async function nativeMessagingPing() {
     } catch (e) {
         return false
     }
+}
+
+export async function getSyncConfig(): Promise<SyncConfigResponse> {
+    return await getHttpApi().getSyncConfig()
+}
+
+export async function putSyncConfig(
+    baseRevision: number,
+    profile: ExtensionSyncProfile,
+    force: boolean = false,
+): Promise<PutSyncConfigResult> {
+    return await getHttpApi().putSyncConfig(baseRevision, profile, force)
 }
 
 

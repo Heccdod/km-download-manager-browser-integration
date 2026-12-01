@@ -22,6 +22,7 @@ import OptionUiEntryType from "~/utils/EntryPointTypes/OptionUi/OptionUiEntryTyp
 import {isModifierKey, normalizeShortcut, parseShortcut} from "~/utils/Shortcut";
 import {isMac} from "~/utils/platform/Platform";
 import {getHtmlLang, getLanguageOptionLabel, LANGUAGE_OPTIONS, resolveLocale, t} from "~/i18n/I18n";
+import {SyncActionResult} from "~/interfaces/SyncConfig";
 
 class ToolsViewModelEvent {
 }
@@ -40,6 +41,9 @@ type ConfigsWithSomeSetters = Omit<WithSetters<Configs.Config>,
     | "setAllowPassDownloadIfAppNotRespond"
     | "setCloseNewTabIfItWasCaptured"
     | "setBypassShortcut"
+    | "setSyncedThemeMode"
+    | "setSyncRevision"
+    | "setLastSyncedAt"
 >
 
 class ToolsViewModel extends EventAwareViewModel<ToolsViewModelEvent> implements ConfigsWithSomeSetters {
@@ -65,10 +69,40 @@ class ToolsViewModel extends EventAwareViewModel<ToolsViewModelEvent> implements
             })
         })
         this.testNativeMessaging()
+        if (this.syncWithLocalApp) {
+            void this.syncWithAppNow(true)
+        }
     }
 
     @observable
     language!: Configs.LanguageOption
+
+    @observable
+    syncWithLocalApp!: boolean
+
+    @observable
+    syncLanguageFromApp!: boolean
+
+    @observable
+    syncThemeFromApp!: boolean
+
+    @observable
+    syncedThemeMode!: "dark" | "light"
+
+    @observable
+    syncRevision!: number
+
+    @observable
+    lastSyncedAt!: number
+
+    @observable
+    isSyncing: boolean = false
+
+    @observable
+    syncErrorMessage: string | null = null
+
+    @observable
+    desktopAppVersion: string | null = null
 
     @observable
     popupEnabled!: boolean
@@ -113,6 +147,47 @@ class ToolsViewModel extends EventAwareViewModel<ToolsViewModelEvent> implements
 
     setLanguage(value: Configs.LanguageOption) {
         Configs.setConfigItem("language", value)
+    }
+
+    setSyncWithLocalApp(value: boolean) {
+        Configs.setConfigItem("syncWithLocalApp", value)
+    }
+
+    setSyncLanguageFromApp(value: boolean) {
+        Configs.setConfigItem("syncLanguageFromApp", value)
+    }
+
+    setSyncThemeFromApp(value: boolean) {
+        Configs.setConfigItem("syncThemeFromApp", value)
+    }
+
+    async syncWithAppNow(silent: boolean = false) {
+        if (this.isSyncing) return
+        this.isSyncing = true
+        if (!silent) {
+            this.syncErrorMessage = null
+        }
+        try {
+            const result = await sendMessage(
+                DefinedCommands.SYNC_WITH_APP,
+                null,
+                "background"
+            ) as unknown as SyncActionResult
+            if (result && result.success) {
+                this.syncErrorMessage = null
+                if (result.desktopAppVersion) {
+                    this.desktopAppVersion = result.desktopAppVersion
+                }
+            } else if (!silent) {
+                this.syncErrorMessage = t("config_app_sync_error", undefined, this.language)
+            }
+        } catch (e) {
+            if (!silent) {
+                this.syncErrorMessage = t("config_app_sync_error", undefined, this.language)
+            }
+        } finally {
+            this.isSyncing = false
+        }
     }
 
     setAutoCaptureLinks(value: boolean) {
@@ -199,10 +274,12 @@ const App: React.FC<{
 }> = observer((props) => {
     const vm = useViewModel(() => props.vm)
     const language = vm.language
+    const activeTheme = vm.syncWithLocalApp && vm.syncThemeFromApp ? vm.syncedThemeMode : "dark"
     useEffect(() => {
         document.title = t("option_ui_title", undefined, language)
         document.documentElement.lang = getHtmlLang(resolveLocale(language))
-    }, [language])
+        document.documentElement.setAttribute("data-theme", activeTheme)
+    }, [language, activeTheme])
     useEffect(() => {
         const listener = (event: ToolsViewModelEvent) => {
             if (event instanceof PortTestResult) {
@@ -229,7 +306,7 @@ const App: React.FC<{
         vm.addEventListener(listener)
         return () => vm.removeEventListener(listener)
     });
-    return <div data-theme="dark" className="w-96 m-auto pb-6">
+    return <div data-theme={activeTheme} className="w-96 m-auto pb-6">
         <Header language={language}/>
         <SettingsSection vm={vm}/>
     </div>
@@ -259,6 +336,21 @@ const SettingsSection: React.FC<{ vm: ToolsViewModel }> = observer((props) => {
             <LanguageSection
                 language={language}
                 setLanguage={(v) => vm.setLanguage(v)}
+            />
+            <Divider/>
+            <AppSyncSection
+                language={language}
+                syncWithLocalApp={vm.syncWithLocalApp}
+                setSyncWithLocalApp={(v) => vm.setSyncWithLocalApp(v)}
+                syncLanguageFromApp={vm.syncLanguageFromApp}
+                setSyncLanguageFromApp={(v) => vm.setSyncLanguageFromApp(v)}
+                syncThemeFromApp={vm.syncThemeFromApp}
+                setSyncThemeFromApp={(v) => vm.setSyncThemeFromApp(v)}
+                lastSyncedAt={vm.lastSyncedAt}
+                desktopAppVersion={vm.desktopAppVersion}
+                isSyncing={vm.isSyncing}
+                syncErrorMessage={vm.syncErrorMessage}
+                onSyncNow={() => vm.syncWithAppNow(false)}
             />
             <Divider/>
             <AutoCaptureSection
@@ -366,6 +458,90 @@ function LanguageSection(
             <div>{t("config_language_description", undefined, props.language)}</div>
         }
     />
+}
+
+function AppSyncSection(
+    props: {
+        language: Configs.LanguageOption,
+        syncWithLocalApp: boolean,
+        setSyncWithLocalApp: (v: boolean) => void,
+        syncLanguageFromApp: boolean,
+        setSyncLanguageFromApp: (v: boolean) => void,
+        syncThemeFromApp: boolean,
+        setSyncThemeFromApp: (v: boolean) => void,
+        lastSyncedAt: number,
+        desktopAppVersion: string | null,
+        isSyncing: boolean,
+        syncErrorMessage: string | null,
+        onSyncNow: () => void,
+    }
+) {
+    const formattedTime = props.lastSyncedAt > 0
+        ? new Date(props.lastSyncedAt).toLocaleTimeString()
+        : null
+    const statusText = props.syncErrorMessage
+        ? props.syncErrorMessage
+        : formattedTime
+            ? t(
+                "config_app_sync_last_synced",
+                [formattedTime, props.desktopAppVersion || "1.x"],
+                props.language,
+            )
+            : t("config_app_sync_never", undefined, props.language)
+
+    return <div className="flex flex-col space-y-3">
+        <OptionItem
+            title={<div>{t("config_app_sync", undefined, props.language)}</div>}
+            toggle={
+                <input
+                    checked={props.syncWithLocalApp}
+                    onChange={(event) => props.setSyncWithLocalApp(event.target.checked)}
+                    type="checkbox"
+                    className="checkbox"
+                />
+            }
+            description={<div>{t("config_app_sync_description", undefined, props.language)}</div>}
+        />
+        {props.syncWithLocalApp && (
+            <div className="flex flex-col space-y-3 pl-3 border-l-2 border-base-content/20">
+                <div className="flex flex-row items-center justify-between">
+                    <span className="text-sm">{t("config_app_sync_language", undefined, props.language)}</span>
+                    <input
+                        checked={props.syncLanguageFromApp}
+                        onChange={(event) => props.setSyncLanguageFromApp(event.target.checked)}
+                        type="checkbox"
+                        className="checkbox checkbox-sm"
+                    />
+                </div>
+                <div className="flex flex-row items-center justify-between">
+                    <span className="text-sm">{t("config_app_sync_theme", undefined, props.language)}</span>
+                    <input
+                        checked={props.syncThemeFromApp}
+                        onChange={(event) => props.setSyncThemeFromApp(event.target.checked)}
+                        type="checkbox"
+                        className="checkbox checkbox-sm"
+                    />
+                </div>
+                <div className="flex flex-row items-center justify-between gap-2 pt-1">
+                    <span className={classNames(
+                        "text-xs",
+                        props.syncErrorMessage ? "text-error" : "opacity-75"
+                    )}>
+                        {statusText}
+                    </span>
+                    <button
+                        onClick={props.onSyncNow}
+                        disabled={props.isSyncing}
+                        className="btn btn-xs btn-primary normal-case shrink-0"
+                    >
+                        {props.isSyncing
+                            ? t("config_app_sync_syncing", undefined, props.language)
+                            : t("config_app_sync_now", undefined, props.language)}
+                    </button>
+                </div>
+            </div>
+        )}
+    </div>
 }
 
 function ShowPopupSection(

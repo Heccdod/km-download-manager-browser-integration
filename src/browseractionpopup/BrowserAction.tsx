@@ -34,6 +34,9 @@ class BrowserActionViewModel extends BaseViewModel {
             this.autoCaptureLinks = config.autoCaptureLinks
             this.popupEnabled = config.popupEnabled
             this.silentAddDownload = config.silentAddDownload
+            this.syncWithLocalApp = config.syncWithLocalApp
+            this.syncThemeFromApp = config.syncThemeFromApp
+            this.syncedThemeMode = config.syncedThemeMode
         })
         run(async () => {
             const isAppReachable = await sendMessage(
@@ -42,11 +45,20 @@ class BrowserActionViewModel extends BaseViewModel {
                 "background",
             )
             this.setCanReachable(isAppReachable)
+            if (isAppReachable && this.syncWithLocalApp) {
+                void sendMessage(DefinedCommands.SYNC_WITH_APP, null, "background")
+            }
         })
     }
 
     @observable
     language!: Configs.LanguageOption
+    @observable
+    syncWithLocalApp!: boolean
+    @observable
+    syncThemeFromApp!: boolean
+    @observable
+    syncedThemeMode!: "dark" | "light"
     @observable
     popupEnabled!: boolean
     @observable
@@ -162,11 +174,13 @@ const BrowserActionUi: React.FC<{
 }> = observer((props) => {
     const vm = useViewModel(() => props.vm)
     const language = vm.language
+    const activeTheme = vm.syncWithLocalApp && vm.syncThemeFromApp ? vm.syncedThemeMode : "dark"
     useEffect(() => {
         document.title = t("browser_action_popup_title", undefined, language)
         document.documentElement.lang = getHtmlLang(resolveLocale(language))
-    }, [language])
-    return <div data-theme="dark" className="m-auto w-max">
+        document.documentElement.setAttribute("data-theme", activeTheme)
+    }, [language, activeTheme])
+    return <div data-theme={activeTheme} className="m-auto w-max">
         <Header canReachable={vm.canReachable} language={language}/>
         <div className="bg-base-200 shadow">
             <AutoCaptureSection enabled={vm.autoCaptureLinks} language={language} toggle={(v) => vm.setAutoCaptureLinks(v)}/>

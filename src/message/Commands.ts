@@ -10,4 +10,5 @@ export const DefinedCommands = Object.freeze({
     SET_HOLDING_KEY: "set_holding_key",
     GET_PLATFORM: "get_platform",
     DOWNLOADABLE_MEDIA_DETECTED: "downloadable_media_detected",
+    SYNC_WITH_APP: "sync_with_app",
 })

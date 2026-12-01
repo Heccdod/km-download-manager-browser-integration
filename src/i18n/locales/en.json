@@ -196,5 +196,40 @@
   },
   "media_popup_unnamed_media": {
     "message": "Unnamed media"
+  },
+  "config_app_sync": {
+    "message": "Sync with local KMDM"
+  },
+  "config_app_sync_description": {
+    "message": "Keep capture rules, language, and light/dark theme synchronized with the desktop KM Download Manager app (port and API key remain local)."
+  },
+  "config_app_sync_language": {
+    "message": "Sync desktop language"
+  },
+  "config_app_sync_theme": {
+    "message": "Sync desktop light/dark theme"
+  },
+  "config_app_sync_now": {
+    "message": "Sync Now"
+  },
+  "config_app_sync_syncing": {
+    "message": "Syncing..."
+  },
+  "config_app_sync_last_synced": {
+    "message": "Last synced: $time$ (v$version$)",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      },
+      "version": {
+        "content": "$2"
+      }
+    }
+  },
+  "config_app_sync_never": {
+    "message": "Not synced yet"
+  },
+  "config_app_sync_error": {
+    "message": "Sync failed (check desktop app connection)"
   }
 }

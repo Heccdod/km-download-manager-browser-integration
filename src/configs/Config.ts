@@ -24,6 +24,11 @@ export async function setConfigItem<K extends keyof Config>(key: K, value: Confi
     await browser.storage.local.set({[key]: value})
 }
 
+export async function setConfigItems(partial: Partial<Config>) {
+    if (Object.keys(partial).length === 0) return
+    await browser.storage.local.set(partial)
+}
+
 
 export async function boot() {
     if (_currentConfig === null) {
@@ -96,6 +101,12 @@ const ConfigType = z.object({
         return "Delete"
     }),
     apiKey: z.string().catch(""),
+    syncWithLocalApp: z.boolean().catch(true),
+    syncLanguageFromApp: z.boolean().catch(true),
+    syncThemeFromApp: z.boolean().catch(true),
+    syncedThemeMode: z.enum(["dark", "light"]).catch("dark"),
+    syncRevision: z.int().catch(0),
+    lastSyncedAt: z.int().catch(0),
 })
 
 export type Config = z.infer<typeof ConfigType>

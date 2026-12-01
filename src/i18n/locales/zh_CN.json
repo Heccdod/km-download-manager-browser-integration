@@ -196,5 +196,40 @@
   },
   "media_popup_unnamed_media": {
     "message": "未命名媒体"
+  },
+  "config_app_sync": {
+    "message": "与本地 KMDM 同步设置"
+  },
+  "config_app_sync_description": {
+    "message": "与本地 KM Download Manager 桌面端保持语言、深浅主题与链接捕获规则双向同步（端口与 API 密钥仅保留在本地）"
+  },
+  "config_app_sync_language": {
+    "message": "同步桌面端语言"
+  },
+  "config_app_sync_theme": {
+    "message": "同步桌面端浅色 / 深色主题"
+  },
+  "config_app_sync_now": {
+    "message": "立即同步"
+  },
+  "config_app_sync_syncing": {
+    "message": "正在同步..."
+  },
+  "config_app_sync_last_synced": {
+    "message": "上次同步：$time$ (v$version$)",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      },
+      "version": {
+        "content": "$2"
+      }
+    }
+  },
+  "config_app_sync_never": {
+    "message": "尚未与桌面端同步"
+  },
+  "config_app_sync_error": {
+    "message": "同步失败（请确认本地桌面端已启动且端口/密钥匹配）"
   }
 }
