@@ -5,23 +5,106 @@ export function AppIcon(
     }
 ) {
     return <div {...props} >
-        <svg width="100%" height="100%" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path fillRule="evenodd" clipRule="evenodd"
-                  d="M26.8901 0.892008C26.8901 0.399366 26.5095 0 26.0401 0H21.9599C21.4905 0 21.1099 0.399366 21.1099 0.892008V17.8402C21.1099 18.3328 20.7293 18.7322 20.2599 18.7322H18.8515C18.1601 18.7322 17.758 19.5523 18.1598 20.1426L23.3083 27.7065C23.6473 28.2045 24.3527 28.2045 24.6917 27.7065L29.8402 20.1426C30.242 19.5523 29.8399 18.7322 29.1485 18.7322H27.7401C27.2707 18.7322 26.8901 18.3328 26.8901 17.8402V0.892008ZM1.82688 33.1844C0.620778 30.2726 0 27.1517 0 24H7.20132C9.80388 24 11.8312 26.1877 12.8271 28.5922C13.4302 30.0481 14.3141 31.371 15.4284 32.4853C16.5427 33.5996 17.8656 34.4835 19.3215 35.0866C20.7774 35.6896 22.3378 36 23.9137 36C25.4895 36 27.05 35.6896 28.5059 35.0866C29.9618 34.4835 31.2846 33.5996 32.399 32.4853C33.5133 31.371 34.3972 30.0481 35.0002 28.5922C35.9962 26.1877 38.0235 24 40.626 24H48C48 27.1517 47.3792 30.2726 46.1731 33.1844C44.967 36.0962 43.1992 38.742 40.9706 40.9706C38.742 43.1992 36.0962 44.967 33.1844 46.1731C30.2726 47.3792 27.1517 48 24 48C20.8483 48 17.7274 47.3792 14.8156 46.1731C11.9038 44.967 9.25802 43.1992 7.02944 40.9706C4.80085 38.742 3.03301 36.0962 1.82688 33.1844ZM11.7718 5.2113C11.1263 5.73106 11.016 6.6863 11.5254 7.34489C12.0349 8.00347 12.9712 8.11601 13.6167 7.59624L15.8083 5.83165C16.4538 5.31188 16.5642 4.35664 16.0547 3.69806C15.5452 3.03947 14.6089 2.92693 13.9634 3.4467L11.7718 5.2113ZM36.4682 5.2113C37.1137 5.73106 37.224 6.6863 36.7146 7.34489C36.2051 8.00347 35.2688 8.11601 34.6233 7.59624L32.4317 5.83165C31.7862 5.31188 31.6758 4.35664 32.1853 3.69806C32.6948 3.03947 33.6311 2.92693 34.2766 3.4467L36.4682 5.2113ZM4.54318 17.6537C3.77816 17.3459 3.40253 16.4637 3.7042 15.6832L4.72836 13.0335C5.03003 12.253 5.89475 11.8697 6.65977 12.1775C7.42479 12.4853 7.80042 13.3675 7.49875 14.148L6.47459 16.7977C6.17293 17.5782 5.3082 17.9615 4.54318 17.6537ZM44.5358 15.6832C44.8375 16.4637 44.4618 17.3459 43.6968 17.6537C42.9318 17.9615 42.0671 17.5782 41.7654 16.7977L40.7412 14.148C40.4396 13.3675 40.8152 12.4853 41.5802 12.1775C42.3452 11.8697 43.21 12.253 43.5116 13.0335L44.5358 15.6832Z"
-                  fill="url(#paint0_linear_38_77)"/>
-            <path
-                d="M40.9704 40.9703C36.4695 45.4712 30.365 47.9998 23.9999 47.9998C17.6347 47.9998 11.5302 45.4712 7.0293 40.9703V40.9703C9.55832 38.4413 13.6491 38.5856 16.9209 40.0303C19.13 41.0058 21.5382 41.5238 23.9999 41.5238C26.4615 41.5238 28.8697 41.0058 31.0788 40.0303C34.3506 38.5856 38.4414 38.4413 40.9704 40.9703V40.9703Z"
-                fill="black" fillOpacity="0.25"/>
+        <svg width="100%" height="100%" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
             <defs>
-                <linearGradient id="paint0_linear_38_77" x1="50.0615" y1="23.0136" x2="-1.68128" y2="23.0136"
-                                gradientUnits="userSpaceOnUse">
-                    <stop stopColor="#C631FF"/>
-                    <stop offset="1" stopColor="#4DC4FE"/>
+                <clipPath id="kmdm_react_clip">
+                    <rect x="16" y="16" width="480" height="480" rx="112" ry="112"/>
+                </clipPath>
+                <linearGradient id="kmdm_react_bg" x1="12%" y1="8%" x2="88%" y2="94%">
+                    <stop offset="0%" stopColor="#141C32"/>
+                    <stop offset="48%" stopColor="#0A0F1E"/>
+                    <stop offset="100%" stopColor="#050710"/>
                 </linearGradient>
+                <linearGradient id="kmdm_react_rim" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#5CFCE5" stopOpacity="0.42"/>
+                    <stop offset="35%" stopColor="#3B82F6" stopOpacity="0.18"/>
+                    <stop offset="75%" stopColor="#8B5CF6" stopOpacity="0.22"/>
+                    <stop offset="100%" stopColor="#E879F9" stopOpacity="0.34"/>
+                </linearGradient>
+                <radialGradient id="kmdm_react_cyan" cx="76%" cy="22%" r="48%">
+                    <stop offset="0%" stopColor="#00F5D4" stopOpacity="0.22"/>
+                    <stop offset="55%" stopColor="#00BBF9" stopOpacity="0.07"/>
+                    <stop offset="100%" stopColor="#00BBF9" stopOpacity="0"/>
+                </radialGradient>
+                <radialGradient id="kmdm_react_violet" cx="74%" cy="80%" r="50%">
+                    <stop offset="0%" stopColor="#9B5DE5" stopOpacity="0.24"/>
+                    <stop offset="55%" stopColor="#4361EE" stopOpacity="0.08"/>
+                    <stop offset="100%" stopColor="#4361EE" stopOpacity="0"/>
+                </radialGradient>
+                <linearGradient id="kmdm_react_stem" x1="158" y1="100" x2="158" y2="390" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#64FFDA"/>
+                    <stop offset="46%" stopColor="#00C8FF"/>
+                    <stop offset="100%" stopColor="#2557FF"/>
+                </linearGradient>
+                <linearGradient id="kmdm_react_stem_bevel" x1="128" y1="100" x2="188" y2="390" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.46"/>
+                    <stop offset="45%" stopColor="#FFFFFF" stopOpacity="0.10"/>
+                    <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0"/>
+                </linearGradient>
+                <linearGradient id="kmdm_react_conduit" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.15"/>
+                    <stop offset="55%" stopColor="#A5FFF0" stopOpacity="0.88"/>
+                    <stop offset="100%" stopColor="#FFFFFF" stopOpacity="1"/>
+                </linearGradient>
+                <linearGradient id="kmdm_react_top_wing" x1="376" y1="104" x2="196" y2="266" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#72FFE3"/>
+                    <stop offset="48%" stopColor="#00D2FF"/>
+                    <stop offset="100%" stopColor="#1E6BFF"/>
+                </linearGradient>
+                <linearGradient id="kmdm_react_top_shine" x1="376" y1="104" x2="210" y2="248" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.58"/>
+                    <stop offset="60%" stopColor="#FFFFFF" stopOpacity="0.12"/>
+                    <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0"/>
+                </linearGradient>
+                <linearGradient id="kmdm_react_bot_wing" x1="214" y1="234" x2="380" y2="388" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#3B82F6"/>
+                    <stop offset="52%" stopColor="#7C3AED"/>
+                    <stop offset="100%" stopColor="#E040FB"/>
+                </linearGradient>
+                <linearGradient id="kmdm_react_bot_shine" x1="220" y1="240" x2="378" y2="386" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.42"/>
+                    <stop offset="65%" stopColor="#F0ABFC" stopOpacity="0.14"/>
+                    <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0"/>
+                </linearGradient>
+                <linearGradient id="kmdm_react_trail" x1="100%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stopColor="#64FFDA" stopOpacity="0"/>
+                    <stop offset="50%" stopColor="#48CAE4" stopOpacity="0.55"/>
+                    <stop offset="100%" stopColor="#64FFDA" stopOpacity="0.95"/>
+                </linearGradient>
+                <linearGradient id="kmdm_react_dock" x1="126" y1="422" x2="386" y2="422" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#00F5D4" stopOpacity="0.12"/>
+                    <stop offset="30%" stopColor="#00D2FF" stopOpacity="0.95"/>
+                    <stop offset="70%" stopColor="#8B5CF6" stopOpacity="0.95"/>
+                    <stop offset="100%" stopColor="#E040FB" stopOpacity="0.12"/>
+                </linearGradient>
+                <radialGradient id="kmdm_react_nexus" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95"/>
+                    <stop offset="32%" stopColor="#64FFDA" stopOpacity="0.55"/>
+                    <stop offset="100%" stopColor="#00C8FF" stopOpacity="0"/>
+                </radialGradient>
             </defs>
+            <rect x="16" y="16" width="480" height="480" rx="112" ry="112" fill="url(#kmdm_react_bg)"/>
+            <g clipPath="url(#kmdm_react_clip)">
+                <rect x="16" y="16" width="480" height="480" fill="url(#kmdm_react_cyan)"/>
+                <rect x="16" y="16" width="480" height="480" fill="url(#kmdm_react_violet)"/>
+                <line x1="428" y1="88" x2="366" y2="146" stroke="url(#kmdm_react_trail)" strokeWidth="5" strokeLinecap="round" opacity="0.58"/>
+                <line x1="444" y1="128" x2="394" y2="174" stroke="url(#kmdm_react_trail)" strokeWidth="3.5" strokeLinecap="round" opacity="0.38"/>
+                <line x1="378" y1="62" x2="338" y2="99" stroke="url(#kmdm_react_trail)" strokeWidth="3.5" strokeLinecap="round" opacity="0.42"/>
+                <path d="M 128 128 C 128 119, 132 112, 139 107 L 154 98 C 160 94, 168 94, 174 96 L 182 99 C 186 101, 188 106, 188 112 L 188 376 C 188 384, 182 390, 174 390 L 142 390 C 134 390, 128 384, 128 376 Z" fill="url(#kmdm_react_stem)"/>
+                <path d="M 128 128 C 128 119, 132 112, 139 107 L 154 98 C 158 95, 163 94, 168 95 L 156 390 L 142 390 C 134 390, 128 384, 128 376 Z" fill="url(#kmdm_react_stem_bevel)"/>
+                <path d="M 158 144 L 158 332" stroke="url(#kmdm_react_conduit)" strokeWidth="7" strokeLinecap="round"/>
+                <path d="M 145 318 L 158 336 L 171 318" fill="none" stroke="#FFFFFF" strokeWidth="6.5" strokeLinecap="round" strokeLinejoin="round" opacity="0.95"/>
+                <path d="M 228 242 L 268 214 L 380 368 C 386 376, 381 390, 370 390 L 316 390 C 309 390, 303 386, 299 380 L 218 266 C 213 259, 219 248, 228 242 Z" fill="url(#kmdm_react_bot_wing)"/>
+                <path d="M 250 226 L 268 214 L 380 368 C 383 372, 383 377, 381 381 L 352 381 Z" fill="url(#kmdm_react_bot_shine)"/>
+                <path d="M 314 98 L 368 98 C 379 98, 384 111, 376 119 L 238 262 C 228 272, 210 272, 202 260 C 197 253, 198 242, 205 234 L 301 106 C 304 101, 309 98, 314 98 Z" fill="url(#kmdm_react_top_wing)"/>
+                <path d="M 314 98 L 368 98 C 374 98, 378 102, 379 107 L 210 258 C 204 252, 203 242, 209 235 L 301 106 C 304 101, 309 98, 314 98 Z" fill="url(#kmdm_react_top_shine)"/>
+                <circle cx="212" cy="248" r="28" fill="url(#kmdm_react_nexus)" opacity="0.65"/>
+                <path d="M 212 234 L 222 248 L 212 262 L 202 248 Z" fill="#FFFFFF" opacity="0.92"/>
+                <rect x="128" y="418" width="256" height="9" rx="4.5" fill="url(#kmdm_react_dock)"/>
+                <rect x="188" y="419.5" width="112" height="6" rx="3" fill="#FFFFFF" opacity="0.72"/>
+            </g>
+            <rect x="17.25" y="17.25" width="477.5" height="477.5" rx="110.75" ry="110.75" fill="none" stroke="url(#kmdm_react_rim)" strokeWidth="2.5"/>
         </svg>
-
-
     </div>
 }
 

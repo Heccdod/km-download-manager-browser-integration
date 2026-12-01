@@ -103,15 +103,36 @@ function createUi(position: PositionInPage, onAction: () => void, onCancel: () =
 <div dir="ltr" class="abdm">
     <div class="download-btn">
         <div class="appIcon">
-            <svg width="100%" height="100%" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path fill-rule="evenodd" clip-rule="evenodd" d="M17.9267 0.594672C17.9267 0.266244 17.673 0 17.36 0H14.64C14.327 0 14.0733 0.266244 14.0733 0.594672V11.8934C14.0733 12.2219 13.8196 12.4881 13.5066 12.4881H12.5677C12.1068 12.4881 11.8386 13.0348 12.1066 13.4284L15.5389 18.471C15.7649 18.803 16.2351 18.803 16.4611 18.471L19.8934 13.4284C20.1614 13.0348 19.8932 12.4881 19.4323 12.4881H18.4934C18.1804 12.4881 17.9267 12.2219 17.9267 11.8934V0.594672ZM1.21792 22.1229C0.413852 20.1817 0 18.1011 0 16H4.80088C6.53592 16 7.88743 17.4585 8.5514 19.0615C8.95343 20.0321 9.54272 20.914 10.2856 21.6569C11.0285 22.3997 11.9104 22.989 12.881 23.391C13.8516 23.7931 14.8919 24 15.9424 24C16.993 24 18.0333 23.7931 19.0039 23.391C19.9745 22.989 20.8564 22.3997 21.5993 21.6569C22.3422 20.914 22.9315 20.0321 23.3335 19.0615C23.9975 17.4585 25.349 16 27.084 16H32C32 18.1011 31.5861 20.1817 30.7821 22.1229C29.978 24.0642 28.7994 25.828 27.3137 27.3137C25.828 28.7995 24.0642 29.978 22.1229 30.7821C20.1817 31.5862 18.1011 32 16 32C13.8989 32 11.8183 31.5862 9.87708 30.7821C7.93587 29.978 6.17202 28.7995 4.68629 27.3137C3.20057 25.828 2.022 24.0642 1.21792 22.1229ZM7.84788 3.4742C7.41753 3.82071 7.34399 4.45754 7.68363 4.89659C8.02327 5.33565 8.64748 5.41067 9.07783 5.06416L10.5389 3.88776C10.9692 3.54125 11.0428 2.90443 10.7031 2.46537C10.3635 2.02631 9.73928 1.95129 9.30893 2.2978L7.84788 3.4742ZM24.3121 3.4742C24.7425 3.82071 24.816 4.45754 24.4764 4.89659C24.1367 5.33565 23.5125 5.41067 23.0822 5.06416L21.6211 3.88776C21.1908 3.54125 21.1172 2.90443 21.4569 2.46537C21.7965 2.02631 22.4207 1.95129 22.8511 2.2978L24.3121 3.4742ZM3.02879 11.7691C2.51877 11.5639 2.26836 10.9758 2.46947 10.4555L3.15224 8.68897C3.35335 8.16864 3.92983 7.91316 4.43985 8.11834C4.94986 8.32352 5.20028 8.91166 4.99917 9.43199L4.3164 11.1985C4.11528 11.7188 3.5388 11.9743 3.02879 11.7691ZM29.6905 10.4555C29.8916 10.9758 29.6412 11.5639 29.1312 11.7691C28.6212 11.9743 28.0447 11.7188 27.8436 11.1985L27.1608 9.43199C26.9597 8.91166 27.2101 8.32352 27.7202 8.11834C28.2302 7.91316 28.8067 8.16864 29.0078 8.68897L29.6905 10.4555Z" fill="url(#paint0_linear_526_2322)"/>
-                <path d="M27.3137 27.3138C24.3131 30.3144 20.2434 32.0001 16 32.0001C11.7565 32.0001 7.68686 30.3144 4.68628 27.3138V27.3138C6.3723 25.6278 9.09946 25.724 11.2807 26.6871C12.7534 27.3375 14.3589 27.6828 16 27.6828C17.6411 27.6828 19.2466 27.3375 20.7193 26.6871C22.9005 25.724 25.6277 25.6278 27.3137 27.3138V27.3138Z" fill="black" fill-opacity="0.25"/>
+            <svg width="100%" height="100%" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <defs>
-                    <linearGradient id="paint0_linear_526_2322" x1="33.3743" y1="15.3424" x2="-1.12085" y2="15.3424" gradientUnits="userSpaceOnUse">
-                        <stop stop-color="#C631FF"/>
-                        <stop offset="1" stop-color="#4DC4FE"/>
+                    <clipPath id="kmdm_sel_clip"><rect x="16" y="16" width="480" height="480" rx="112" ry="112"/></clipPath>
+                    <linearGradient id="kmdm_sel_bg" x1="12%" y1="8%" x2="88%" y2="94%">
+                        <stop offset="0%" stop-color="#141C32"/><stop offset="48%" stop-color="#0A0F1E"/><stop offset="100%" stop-color="#050710"/>
+                    </linearGradient>
+                    <linearGradient id="kmdm_sel_rim" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#5CFCE5" stop-opacity="0.42"/><stop offset="35%" stop-color="#3B82F6" stop-opacity="0.18"/><stop offset="75%" stop-color="#8B5CF6" stop-opacity="0.22"/><stop offset="100%" stop-color="#E879F9" stop-opacity="0.34"/>
+                    </linearGradient>
+                    <linearGradient id="kmdm_sel_stem" x1="158" y1="100" x2="158" y2="390" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#64FFDA"/><stop offset="46%" stop-color="#00C8FF"/><stop offset="100%" stop-color="#2557FF"/>
+                    </linearGradient>
+                    <linearGradient id="kmdm_sel_top" x1="376" y1="104" x2="196" y2="266" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#72FFE3"/><stop offset="48%" stop-color="#00D2FF"/><stop offset="100%" stop-color="#1E6BFF"/>
+                    </linearGradient>
+                    <linearGradient id="kmdm_sel_bot" x1="214" y1="234" x2="380" y2="388" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#3B82F6"/><stop offset="52%" stop-color="#7C3AED"/><stop offset="100%" stop-color="#E040FB"/>
                     </linearGradient>
                 </defs>
+                <rect x="16" y="16" width="480" height="480" rx="112" ry="112" fill="url(#kmdm_sel_bg)"/>
+                <g clip-path="url(#kmdm_sel_clip)">
+                    <path d="M 128 128 C 128 119, 132 112, 139 107 L 154 98 C 160 94, 168 94, 174 96 L 182 99 C 186 101, 188 106, 188 112 L 188 376 C 188 384, 182 390, 174 390 L 142 390 C 134 390, 128 384, 128 376 Z" fill="url(#kmdm_sel_stem)"/>
+                    <path d="M 158 144 L 158 332" stroke="#A5FFF0" stroke-width="8" stroke-linecap="round" opacity="0.88"/>
+                    <path d="M 145 318 L 158 336 L 171 318" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M 228 242 L 268 214 L 380 368 C 386 376, 381 390, 370 390 L 316 390 C 309 390, 303 386, 299 380 L 218 266 C 213 259, 219 248, 228 242 Z" fill="url(#kmdm_sel_bot)"/>
+                    <path d="M 314 98 L 368 98 C 379 98, 384 111, 376 119 L 238 262 C 228 272, 210 272, 202 260 C 197 253, 198 242, 205 234 L 301 106 C 304 101, 309 98, 314 98 Z" fill="url(#kmdm_sel_top)"/>
+                    <path d="M 212 234 L 222 248 L 212 262 L 202 248 Z" fill="#FFFFFF" opacity="0.92"/>
+                    <rect x="128" y="418" width="256" height="10" rx="5" fill="url(#kmdm_sel_top)"/>
+                </g>
+                <rect x="17.25" y="17.25" width="477.5" height="477.5" rx="110.75" ry="110.75" fill="none" stroke="url(#kmdm_sel_rim)" stroke-width="3"/>
             </svg>
         </div>
         <span>${downloadSelectedText}</span>
