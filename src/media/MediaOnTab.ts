@@ -7,14 +7,20 @@ import * as HLSUtils from "~/media/HLSUtils";
 import * as MultiMediaUtils from "~/media/MultiMediaUtils"
 import _ from "lodash";
 import HLS from "hls-parser"
-import {getContentDisposition, getContentLength, getContentType} from "~/utils/HeaderUtils";
+import {getContentDisposition, getContentLength, getContentType, getEffectiveMediaSize} from "~/utils/HeaderUtils";
 import {getFileExtension, getFileFromUrl, getFileNameWithoutExtension} from "~/utils/URLUtils";
 import {getFileNameFromHeader} from "~/utils/ExtractFileNameFromHeader";
-import {MAX_HLS_PLAYLIST_SIZE} from "~/media/HLSUtils";
+import {MAX_DASH_MANIFEST_SIZE, MAX_HLS_PLAYLIST_SIZE} from "~/media/HLSUtils";
+import {parseDashManifest} from "~/media/DashParser";
+import * as Configs from "~/configs/Config";
+import {findSiteRuleForUrl} from "~/utils/SiteRuleMatcher";
+import urlMatch from "match-url-wildcard";
+import type {DomMediaCandidatePayload} from "~/shim";
 
 type MediaLinkToProcess = {
-    pageIndex: number, // if this is not the same as current page index then we don't process it
+    pageIndex: number,
     link: string,
+    dedupKey?: string,
     requestHeaders?: Record<string, string>,
     resolution?: Resolution,
     framerate?: number,
@@ -23,14 +29,35 @@ type MediaLinkToProcess = {
     fileExtension?: string,
     type?: InterceptedMediaType,
     isEncrypted?: boolean,
+    isAes128?: boolean,
     duration?: number,
     size?: number,
     myVariant?: Variant,
-    isProcessed: boolean, // when it is processed
+    isProcessed: boolean,
+    sourceTag?: "hls" | "dash" | "http" | "dom",
 }
 
 export interface OnMedialListUpdated {
     onListUpdated(list: DownloadableMedia[]): void;
+}
+
+const SLICE_QUERY_PARAMS = new Set([
+    "range", "bytestart", "byteend", "sq", "rn", "rbuf", "start", "end",
+])
+
+function canonicalMediaKey(rawUrl: string): string {
+    try {
+        const parsed = new URL(rawUrl)
+        parsed.hash = ""
+        for (const key of [...parsed.searchParams.keys()]) {
+            if (SLICE_QUERY_PARAMS.has(key.toLowerCase())) {
+                parsed.searchParams.delete(key)
+            }
+        }
+        return parsed.toString()
+    } catch {
+        return rawUrl.split("#")[0]
+    }
 }
 
 function applyHeadersToProcessingItem(mediaToProcess: MediaLinkToProcess, requestHeaders: Headers) {
@@ -46,6 +73,7 @@ export class MediaOnTab {
     private currentMediaToProcess: Record<string, MediaLinkToProcess> = {}
     private isClosed = false
     private pageIndex = 0
+    private lastAllMediaList: DownloadableMedia[] = []
 
     public constructor(
         public tabId: number,
@@ -70,6 +98,11 @@ export class MediaOnTab {
     reset() {
         this.pageIndex++
         this.currentMediaToProcess = {}
+        this.lastAllMediaList = []
+    }
+
+    getAllMedia(): DownloadableMedia[] {
+        return this.lastAllMediaList
     }
 
     getOrCreateProcessingMedia(uri: string) {
@@ -80,11 +113,21 @@ export class MediaOnTab {
 
         const newObject: MediaLinkToProcess = {
             link: uri,
+            dedupKey: canonicalMediaKey(uri),
             pageIndex: this.pageIndex,
             isProcessed: false,
         };
         this.currentMediaToProcess[uri] = newObject;
         return newObject
+    }
+
+    private findByDedupKey(key: string): MediaLinkToProcess | undefined {
+        for (const item of Object.values(this.currentMediaToProcess)) {
+            if (item.dedupKey === key && item.isProcessed) {
+                return item
+            }
+        }
+        return undefined
     }
 
     async process(
@@ -101,6 +144,12 @@ export class MediaOnTab {
                     mediaResult.requestHeaders
                 )
                 break
+            case "dash":
+                await this.processDash(
+                    mediaResult.url,
+                    mediaResult.requestHeaders,
+                )
+                break
             case "http":
                 await this.processHttp(
                     mediaResult.url,
@@ -111,16 +160,76 @@ export class MediaOnTab {
         }
     }
 
+    async processDomMedia(candidates: DomMediaCandidatePayload[]) {
+        if (!candidates || candidates.length === 0) return
+        let addedAny = false
+        for (const item of candidates) {
+            if (!item.url || (!item.url.startsWith("http://") && !item.url.startsWith("https://"))) {
+                continue
+            }
+            const lowerPath = item.url.split("?")[0].toLowerCase()
+            if (MultiMediaUtils.isLikelyMediaSegmentUrl(item.url)) {
+                continue
+            }
+            if (lowerPath.endsWith(".m3u8")) {
+                await this.processHLS(item.url, new Headers())
+                continue
+            }
+            if (lowerPath.endsWith(".mpd")) {
+                await this.processDash(item.url, new Headers())
+                continue
+            }
+            const dedupKey = canonicalMediaKey(item.url)
+            if (this.findByDedupKey(dedupKey) || this.isAlreadyProcessed(item.url)) {
+                continue
+            }
+            const mediaToProcess = this.getOrCreateProcessingMedia(item.url)
+            mediaToProcess.isProcessed = true
+            mediaToProcess.type = "http"
+            mediaToProcess.sourceTag = "dom"
+            let fileName = getFileFromUrl(item.url)
+            let ext = fileName ? getFileExtension(fileName).toLowerCase() : null
+            if ((!ext || ext === fileName?.toLowerCase()) && item.mimeHint) {
+                ext = MultiMediaUtils.getExtensionFromContentType(item.mimeHint)
+            }
+            if (!ext || !MultiMediaUtils.isKnownMediaExtension(ext)) {
+                ext = item.mimeHint?.startsWith("audio/") ? "mp3" : "mp4"
+            }
+            mediaToProcess.fileExtension = ext
+            mediaToProcess.name = item.titleHint?.trim() || (fileName ? getFileNameWithoutExtension(fileName) : undefined)
+            addedAny = true
+        }
+        if (addedAny) {
+            await this.reloadList()
+        }
+    }
+
     private async processHttp(
         url: string, requestHeaders: Headers, responseHeaders: Headers,
     ) {
+        const dedupKey = canonicalMediaKey(url)
+        const existingByDedup = this.findByDedupKey(dedupKey)
+        const detectedSize = getEffectiveMediaSize(responseHeaders) ?? undefined
+
+        // 相同规范化 URL 的分片 Range 请求只更新体积和请求头，不重复刷出新项
+        if (existingByDedup) {
+            applyHeadersToProcessingItem(existingByDedup, requestHeaders)
+            if (detectedSize != null && (existingByDedup.size == null || detectedSize > existingByDedup.size)) {
+                existingByDedup.size = detectedSize
+                await this.onMediaProcessed(existingByDedup)
+            }
+            return
+        }
+
         const mediaToProcess = this.getOrCreateProcessingMedia(url);
         if (mediaToProcess.isProcessed) {
             return
         }
         mediaToProcess.isProcessed = true;
         mediaToProcess.type = "http"
+        mediaToProcess.sourceTag = "http"
         applyHeadersToProcessingItem(mediaToProcess, requestHeaders)
+
         let filenameWithExtension: string | null = null;
         let extension: string | null = null;
         const contentDisposition = getContentDisposition(responseHeaders);
@@ -131,24 +240,79 @@ export class MediaOnTab {
             filenameWithExtension = getFileFromUrl(url)
         }
         if (filenameWithExtension) {
-            extension = getFileExtension(filenameWithExtension)
+            const rawExt = getFileExtension(filenameWithExtension).toLowerCase()
+            if (rawExt && rawExt !== filenameWithExtension.toLowerCase() && rawExt.length <= 8) {
+                extension = rawExt
+            }
         }
-        if (!extension) {
-            const contentType = getContentType(responseHeaders)
+        const contentType = getContentType(responseHeaders)
+        if (!extension || !MultiMediaUtils.isKnownMediaExtension(extension)) {
             if (contentType) {
-                extension = MultiMediaUtils.getExtensionFromContentType(contentType)
+                const mimeExt = MultiMediaUtils.getExtensionFromContentType(contentType)
+                if (mimeExt) {
+                    extension = mimeExt
+                }
             }
         }
         if (!extension) {
-            // no extension ignore it
+            return
+        }
+        if (MultiMediaUtils.isLikelyMediaSegmentUrl(url, extension)) {
             return
         }
         mediaToProcess.fileExtension = extension
         if (filenameWithExtension) {
             mediaToProcess.name = getFileNameWithoutExtension(filenameWithExtension)
         }
-        mediaToProcess.size = getContentLength(responseHeaders) ?? undefined
-        this.onMediaProcessed(mediaToProcess)
+        mediaToProcess.size = detectedSize
+        await this.onMediaProcessed(mediaToProcess)
+    }
+
+    private async processDash(url: string, requestHeaders: Headers) {
+        const mediaToProcess = this.getOrCreateProcessingMedia(url)
+        if (mediaToProcess.isProcessed) {
+            return
+        }
+        mediaToProcess.isProcessed = true
+        const request = new Request(url, {
+            headers: requestHeaders,
+        })
+        const content = await fetchTextWithLimit(
+            request,
+            HLSUtils.DASH_CONTENT_TYPES,
+            MAX_DASH_MANIFEST_SIZE,
+            "<MPD",
+        )
+        if (content == null) {
+            return
+        }
+        const candidates = parseDashManifest(content, url)
+        if (candidates.length === 0) {
+            return
+        }
+        let added = false
+        for (const track of candidates) {
+            const trackEntry = this.getOrCreateProcessingMedia(track.url)
+            if (trackEntry.isProcessed) continue
+            trackEntry.isProcessed = true
+            trackEntry.type = "dash"
+            trackEntry.sourceTag = "dash"
+            trackEntry.fileExtension = track.fileExtension
+            trackEntry.bandwidth = track.bandwidth
+            trackEntry.framerate = track.frameRate
+            trackEntry.duration = track.durationSeconds
+            if (track.width && track.height) {
+                trackEntry.resolution = {width: track.width, height: track.height}
+            }
+            if (track.isAudioOnly) {
+                trackEntry.name = `${getFileNameWithoutExtension(getFileFromUrl(track.url) || "audio")} [Audio]`
+            }
+            applyHeadersToProcessingItem(trackEntry, requestHeaders)
+            added = true
+        }
+        if (added) {
+            await this.reloadList()
+        }
     }
 
     private async processHLS(url: string, requestHeaders: Headers) {
@@ -170,8 +334,9 @@ export class MediaOnTab {
         }
         if (playlist.isMasterPlaylist) {
             const playListEncrypted = HLSUtils.isPlayListEncrypted(playlist);
-            for (let variant of playlist.variants) {
-                const processingMedia = this.getOrCreateProcessingMedia(variant.uri);
+            for (const variant of playlist.variants) {
+                const resolved = resolveVariantUrl(request, variant.uri)
+                const processingMedia = this.getOrCreateProcessingMedia(resolved.url);
 
                 if (playListEncrypted) {
                     processingMedia.isEncrypted = true
@@ -182,24 +347,29 @@ export class MediaOnTab {
             if (playListEncrypted) {
                 return
             }
-            playlist.variants.forEach(variant => {
-                    const newRequest = run(() =>
-                        resolveVariantUrl(request, variant.uri)
-                    )
-                this.processHLS(newRequest.url, newRequest.headers)
-                }
-            )
+            for (const variant of playlist.variants) {
+                const newRequest = resolveVariantUrl(request, variant.uri)
+                void this.processHLS(newRequest.url, newRequest.headers)
+            }
         } else {
             if (playlist.segments.length == 0) {
-                return // empty list?
+                return
             }
-            const filename = getFileFromUrl(playlist.segments[0].uri)
-            const extension = filename && getFileExtension(filename)
-            if (extension !== "ts") {
-                return // we only support ts files for now
+            // M12 增强：仅拦截不受支持的 SAMPLE-AES DRM，放行 AES-128；解除 .ts 限制以支持 fMP4 / AAC
+            if (HLSUtils.isMediaPlayListEncrypted(playlist)) {
+                mediaToProcess.isEncrypted = true
+                return
             }
-            mediaToProcess.fileExtension = extension
+            const firstSeg = playlist.segments[0] as unknown as {map?: {uri?: string}; uri: string}
+            const hasInitMap = Boolean(firstSeg?.map?.uri)
+            const inferredExt = MultiMediaUtils.inferMediaExtensionFromHlsSegments(
+                playlist.segments.slice(0, 3).map((s) => s.uri),
+                hasInitMap,
+            )
+
+            mediaToProcess.fileExtension = inferredExt
             mediaToProcess.type = "hls"
+            mediaToProcess.sourceTag = "hls"
             mediaToProcess.link = request.url
             mediaToProcess.duration = _.sumBy(
                 playlist.segments, value => value.duration
@@ -207,10 +377,10 @@ export class MediaOnTab {
             mediaToProcess.bandwidth = mediaToProcess.myVariant?.bandwidth
             mediaToProcess.resolution = mediaToProcess.myVariant?.resolution
             mediaToProcess.framerate = mediaToProcess.myVariant?.frameRate
-            mediaToProcess.isEncrypted = mediaToProcess.isEncrypted || HLSUtils.isMediaPlayListEncrypted(playlist)
-            // it only needed for media playlist
+            mediaToProcess.isAes128 = HLSUtils.hasAes128Encryption(playlist)
+            mediaToProcess.isEncrypted = false
             applyHeadersToProcessingItem(mediaToProcess, requestHeaders)
-            this.onMediaProcessed(mediaToProcess)
+            await this.onMediaProcessed(mediaToProcess)
         }
     }
 
@@ -248,16 +418,62 @@ export class MediaOnTab {
         await this.reloadList()
     }
 
+    private shouldIncludeInFloatingBar(
+        media: DownloadableMedia,
+        tabUrl: string,
+    ): boolean {
+        const config = Configs.getLatestConfig()
+        if (!config.extensionEnabled || !config.floatingBarEnabled) {
+            return false
+        }
+        if (config.floatingBarExceptionUrls.length > 0 && urlMatch(tabUrl, config.floatingBarExceptionUrls)) {
+            return false
+        }
+        const siteRule = findSiteRuleForUrl(tabUrl, config.siteRules)
+        if (siteRule?.showFloatingBar === false) {
+            return false
+        }
+        if (config.floatingBarMediaTypes.length === 0) {
+            return true
+        }
+        // 对于 HLS / DASH 优先对照 M3U8 / MPD 规则，否则对照文件扩展名规则
+        const candidateKeys = new Set<string>()
+        if (media.sourceTag === "hls" || media.type === "hls") {
+            candidateKeys.add("M3U8")
+        }
+        if (media.sourceTag === "dash" || media.type === "dash") {
+            candidateKeys.add("MPD")
+        }
+        if (media.extension) {
+            candidateKeys.add(media.extension.toUpperCase())
+        }
+        const matchedRule = config.floatingBarMediaTypes.find((rule) =>
+            candidateKeys.has(rule.extension.toUpperCase())
+        )
+        if (!matchedRule) {
+            // 未在表格中专门禁用的其他音视频（如 OGG/MOV）默认放行
+            return true
+        }
+        if (!matchedRule.enabled) {
+            return false
+        }
+        if (matchedRule.minSizeKb > 0 && media.rawSize != null && media.rawSize > 0) {
+            if (media.rawSize < matchedRule.minSizeKb * 1024) {
+                return false
+            }
+        }
+        return true
+    }
+
     private async reloadList() {
         const tab = await this.getTab()
         if (!tab) {
             return
         }
-        const tabTitle = tab.title
+        const tabTitle = tab.title || tab.url || "Media"
         const tabUrl = tab.url
-        if (!tabTitle || !tabUrl) {
+        if (!tabUrl) {
             return
-            // tab title is not defined
         }
 
         const downloadableMediaList = _
@@ -270,8 +486,13 @@ export class MediaOnTab {
                         pageUrlHash: shortSafeHash(tabUrl, 6),
                     });
             })
-            .filter(i => i != null)
-        this.onMediaListUpdated.onListUpdated(downloadableMediaList)
+            .filter((i): i is DownloadableMedia => i != null)
+
+        this.lastAllMediaList = downloadableMediaList
+        const floatingBarList = downloadableMediaList.filter((item) =>
+            this.shouldIncludeInFloatingBar(item, tabUrl)
+        )
+        this.onMediaListUpdated.onListUpdated(floatingBarList)
     }
 
 
@@ -279,6 +500,8 @@ export class MediaOnTab {
 
 export type DownloadableMedia = {
     type: InterceptedMediaType,
+    sendType: "hls" | "http",
+    sourceTag?: "hls" | "dash" | "http" | "dom",
     uri: string,
     requestHeaders?: Record<string, string>,
     displayName?: string
@@ -288,10 +511,12 @@ export type DownloadableMedia = {
     resolution?: string,
     extension?: string,
     size?: string,
+    rawSize?: number,
+    isAes128?: boolean,
 }
 
 function createBandwidthString(bandwidth: number) {
-    const kbps = Math.round(bandwidth / 1000); // 500 kbps
+    const kbps = Math.round(bandwidth / 1000);
     return `${kbps}kbps`
 }
 
@@ -314,15 +539,12 @@ function createDownloadableMedia(
     },
 ): DownloadableMedia | null {
     if (!mediaLinkToProcess.type) {
-        // console.log("media doesn't have type", {mediaLinkToProcess})
         return null
     }
     if (mediaLinkToProcess.isEncrypted) {
-        // console.log("media is encrypted", {mediaLinkToProcess})
         return null
     }
     if (!mediaLinkToProcess.fileExtension) {
-        // console.log("media has no file extension", {mediaLinkToProcess})
         return null
     }
 
@@ -340,44 +562,46 @@ function createDownloadableMedia(
     let resolutionString: string | undefined
     if (mediaLinkToProcess.resolution) {
         resolutionString = createResolutionString(mediaLinkToProcess.resolution);
-        mediaProps.push(
-            resolutionString
-        )
+        mediaProps.push(resolutionString)
     }
     if (mediaLinkToProcess.framerate) {
-        mediaProps.push(
-            `${mediaLinkToProcess.framerate}fps`
-        )
+        mediaProps.push(`${mediaLinkToProcess.framerate}fps`)
     }
 
     let durationString: string | undefined = undefined
-    if (typeof mediaLinkToProcess.duration == "number") {
+    if (typeof mediaLinkToProcess.duration == "number" && mediaLinkToProcess.duration > 0) {
         durationString = createDurationString(mediaLinkToProcess.duration)
     }
     let bandwidthString: string | undefined = undefined
-    if (typeof mediaLinkToProcess.bandwidth == "number") {
+    if (typeof mediaLinkToProcess.bandwidth == "number" && mediaLinkToProcess.bandwidth > 0) {
         bandwidthString = createBandwidthString(mediaLinkToProcess.bandwidth)
     }
     let sizeString: string | undefined = undefined
-    if (typeof mediaLinkToProcess.size == "number") {
+    if (typeof mediaLinkToProcess.size == "number" && mediaLinkToProcess.size > 0) {
         sizeString = createSizeString(mediaLinkToProcess.size)
     }
+    const sendType: "hls" | "http" = mediaLinkToProcess.type === "hls" ? "hls" : "http"
     return {
         uri: mediaLinkToProcess.link,
         requestHeaders: mediaLinkToProcess.requestHeaders,
         displayName: name,
         suggestedFullName: mediaProps.join("-") + "." + mediaLinkToProcess.fileExtension,
         type: mediaLinkToProcess.type,
+        sendType,
+        sourceTag: mediaLinkToProcess.sourceTag,
         duration: durationString,
         extension: mediaLinkToProcess.fileExtension,
         size: sizeString,
+        rawSize: mediaLinkToProcess.size,
         resolution: resolutionString,
         bandwidth: bandwidthString,
+        isAes128: mediaLinkToProcess.isAes128,
     }
 }
 
 function createResolutionString(resolution: Resolution) {
-    return `${resolution.width}p`
+    // 修复旧版误用 resolution.width 导致显示 1920p 的 Bug，应取 vertical height
+    return `${resolution.height}p`
 }
 
 
@@ -395,13 +619,12 @@ function createDurationString(duration: number) {
     }
 }
 
-
-async function fetchHSLText(
-    request: Request
+async function fetchTextWithLimit(
+    request: Request,
+    acceptedContentTypes: string[],
+    maxSize: number,
+    magicMarker?: string,
 ) {
-    const acceptedContentTypes = HLSUtils.HLS_CONTENT_TYPES
-    const maxHLSPlaylistSize = HLSUtils.MAX_HLS_PLAYLIST_SIZE
-
     const response = await run(async () => {
         try {
             return await fetch(request);
@@ -409,42 +632,40 @@ async function fetchHSLText(
             return null
         }
     })
-    if (!response) {
+    if (!response || !inRange(response.status, 200, 299)) {
         return null
     }
-    if (!inRange(response.status, 200, 299)) {
-        return null;
-    }
-    const contentType = response
-        .headers
-        .get("Content-Type")
-        ?.toLowerCase()
-    if (!contentType) {
-        return null
-    }
+    const contentType = response.headers.get("Content-Type")?.toLowerCase() ?? ""
     const contentTypeMatch = acceptedContentTypes.some(
-        item => contentType.startsWith(item)
+        item => contentType.startsWith(item) || contentType.includes(item)
     )
     const length = getContentLength(response.headers)
-    let largeOrUnknownSize = true
-    if (length !== null && length < maxHLSPlaylistSize) {
-        largeOrUnknownSize = false
-    }
-    // some servers don't send proper content-type (@see HLSUtils.HLS_CONTENT_TYPES)
-    // however we parse the data as the request contains m3u8 in its url (we've already filtered the requests that matching m3u8 in [browder.webRequest])
-    // which probably contains playlist
-    // we first check content type if its valid we don't care about the size
-    // if the content type is not available we only proceed
-    // if the content-length exists and is smaller than max allowed size
-    if (contentTypeMatch || !largeOrUnknownSize) {
-        return await response.text();
+    const smallEnough = length !== null && length <= maxSize
+    if (contentTypeMatch || smallEnough || !contentType || contentType.startsWith("text/plain")) {
+        const text = await response.text()
+        if (text.length > maxSize) {
+            return null
+        }
+        if (magicMarker && !contentTypeMatch && !text.includes(magicMarker)) {
+            return null
+        }
+        return text
     }
     return null
 }
 
+async function fetchHSLText(request: Request) {
+    return fetchTextWithLimit(
+        request,
+        HLSUtils.HLS_CONTENT_TYPES,
+        MAX_HLS_PLAYLIST_SIZE,
+        "#EXTM3U",
+    )
+}
+
 
 function resolveVariantUrl(
-    request: Request, // manifest request
+    request: Request,
     variantUrl: string,
 ) {
     try {
@@ -459,16 +680,9 @@ function resolveVariantUrl(
     }
 }
 
-/**
- * Generates a short unique string based on a URL.
- * This helps when a user downloads multiple videos from the same website,
- * as the default file names might be identical. The generated string
- * serves as a postfix to differentiate the files.
- */
 function shortSafeHash(url: string, length = 6): string {
     let hash = 0;
     for (let i = 0; i < url.length; i++) {
-        // mix character codes with a prime to reduce collisions
         hash = (hash * 31 + url.charCodeAt(i)) >>> 0;
     }
     let str = '';

@@ -231,5 +231,101 @@
   },
   "config_app_sync_error": {
     "message": "Sync failed (check desktop app connection)"
+  },
+  "context_menu_download_all_links_with_abdm": {
+    "message": "Download all links on page with KMDM"
+  },
+  "media_floating_bar_download": {
+    "message": "Download this media"
+  },
+  "media_floating_bar_download_all": {
+    "message": "Download all"
+  },
+  "popup_connection_settings": {
+    "message": "Connection & Sync Settings"
+  },
+  "popup_master_switch_title": {
+    "message": "Enable KMDM Extension"
+  },
+  "popup_master_switch_on_desc": {
+    "message": "Capturing downloads and sniffing media streams"
+  },
+  "popup_master_switch_off_desc": {
+    "message": "Paused - browser handles downloads natively"
+  },
+  "popup_site_settings_title": {
+    "message": "Current Site Settings"
+  },
+  "popup_site_settings_unsupported": {
+    "message": "Site rules are only available on http:// and https:// pages."
+  },
+  "popup_site_auto_capture": {
+    "message": "Auto-capture on site"
+  },
+  "popup_site_floating_bar": {
+    "message": "Media floating bar"
+  },
+  "popup_site_advanced_toggle": {
+    "message": "Advanced site rules (concurrency, speed, auth, UA)"
+  },
+  "popup_site_threads": {
+    "message": "Threads"
+  },
+  "popup_site_max_concurrent": {
+    "message": "Max Concurrent"
+  },
+  "popup_site_speed_limit_kbps": {
+    "message": "Limit (KB/s)"
+  },
+  "popup_site_user_agent": {
+    "message": "Site User-Agent"
+  },
+  "popup_site_username": {
+    "message": "Username"
+  },
+  "popup_site_password": {
+    "message": "Password"
+  },
+  "popup_site_reset": {
+    "message": "Reset site"
+  },
+  "popup_site_save_sync": {
+    "message": "Save & Sync to KMDM"
+  },
+  "popup_site_saved": {
+    "message": "Synced"
+  },
+  "site_rule_follow_global": {
+    "message": "Global"
+  },
+  "site_rule_enabled": {
+    "message": "On"
+  },
+  "site_rule_disabled": {
+    "message": "Off"
+  },
+  "popup_sniffed_media_title": {
+    "message": "Sniffed Media"
+  },
+  "popup_sniffed_media_empty": {
+    "message": "No playable media streams sniffed on this tab yet."
+  },
+  "popup_show_all": {
+    "message": "Show all"
+  },
+  "popup_collapse": {
+    "message": "Collapse"
+  },
+  "options_connection_title": {
+    "message": "Connection & Sync"
+  },
+  "options_moved_to_desktop_notice": {
+    "message": "Capture rules, file extensions, shortcuts, context menu options, floating bar styles, and site rules are now managed directly inside KMDM Desktop -> Settings -> Configuration / Site Manager and synced automatically."
+  },
+  "config_allow_pass_if_not_respond": {
+    "message": "Fall back to browser download when KMDM is offline"
+  },
+  "config_allow_pass_if_not_respond_description": {
+    "message": "If local KMDM app cannot be reached, let the browser handle the download normally."
   }
 }

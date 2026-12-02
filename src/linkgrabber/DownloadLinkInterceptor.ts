@@ -8,13 +8,16 @@ import {Downloads, Tabs, WebRequest} from "webextension-polyfill";
 import browser from "webextension-polyfill";
 import {isChrome} from "~/utils/ExtensionInfo";
 import urlMatch from "match-url-wildcard"
-import {InterceptedMediaResult,} from "~/linkgrabber/LinkGrabberResponse";
+import {InterceptedMediaResult} from "~/linkgrabber/LinkGrabberResponse";
 import * as DateUtils from "~/utils/DateUtils";
 
 import {OnMediaInterceptedFromRequestListener} from "~/media/OnMediaInterceptedFromRequestListener";
 import {MEDIA_BLACKLIST_URLS} from "~/media/MediaBlackList";
-import {getContentDisposition, getContentLength, getContentType} from "~/utils/HeaderUtils";
+import {DASH_CONTENT_TYPES, HLS_CONTENT_TYPES} from "~/media/HLSUtils";
+import {isKnownMediaExtension, isLikelyMediaSegmentUrl} from "~/media/MultiMediaUtils";
+import {getContentDisposition, getContentType, getEffectiveMediaSize} from "~/utils/HeaderUtils";
 import {getFileExtension, getFileFromHeaders, getFileFromUrl} from "~/utils/URLUtils";
+import {findSiteRuleForUrl} from "~/utils/SiteRuleMatcher";
 import _ from "lodash";
 import * as BackgroundSharedState from "~/background/BackgroundSharedState";
 
@@ -38,6 +41,23 @@ type DownloadItemWithFinalUrl = Downloads.DownloadItem & {
 }
 
 const DEDUP_WINDOW_MS = 3_000
+
+const WEB_ASSET_CONTENT_TYPES = [
+    "text/",
+    "application/javascript",
+    "application/x-javascript",
+    "text/javascript",
+    "application/json",
+    "application/xml",
+    "image/",
+    "font/",
+]
+
+const WEB_ASSET_EXTENSIONS = new Set([
+    "html", "htm", "xhtml", "css", "js", "mjs", "map",
+    "png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "bmp", "avif",
+    "woff", "woff2", "ttf", "otf", "eot",
+])
 
 export abstract class DownloadLinkInterceptor {
     protected readonly pendingRequests: Record<string, InterceptedBrowserRequestWithResponse> = {}
@@ -86,7 +106,6 @@ export abstract class DownloadLinkInterceptor {
         const now = Date.now()
         const request = this.pendingRequests[id]
         if (request) {
-            // track redirects
             request.finalRequest = requestHeaders
             request.urls.add(requestHeaders.url)
             request.urls.add(normalizedUrl)
@@ -116,8 +135,6 @@ export abstract class DownloadLinkInterceptor {
     protected removeItemInNewTabs(tabId: number) {
         delete this.newTabs[tabId]
     }
-
-    //utils
 
     protected isInConfigBlacklist(url: string) {
         const blackList = Configs.getLatestConfig().blacklistedUrls
@@ -155,60 +172,72 @@ export abstract class DownloadLinkInterceptor {
         return false
     }
 
-    protected isHLSRequest(
-        url: string,
-        requestHeaders: Headers,
-        responseHeaders: Headers,
-    ): InterceptedMediaResult | false {
-        // we only receive requests that have m3u8 so it should be fine
-        return {
-            type: "media",
-            mediaType: "hls",
-            url: url,
-            requestHeaders: requestHeaders,
-            responseHeaders: responseHeaders,
-        }
-    }
-
-    protected isDirectMedia(
-        url: string,
-        requestHeaders: Headers,
-        responseHeaders: Headers,
-    ): InterceptedMediaResult | false {
-        const type = getContentType(responseHeaders)
-        if (!type) {
+    protected isWebAssetForForceCapture(url: string, responseHeaders?: Headers): boolean {
+        const config = Configs.getLatestConfig()
+        if (!config.forceCaptureIgnoreWebAssets) {
             return false
         }
-        for (const hlsType of ["video", "audio"]) {
-            if (type.startsWith(hlsType)) {
-                return {
-                    type: "media",
-                    mediaType: "http",
-                    url: url,
-                    requestHeaders: requestHeaders,
-                    responseHeaders: responseHeaders,
-                }
+        if (responseHeaders) {
+            if (this.hasAttachmentDisposition(responseHeaders)) {
+                return false
+            }
+            const ct = getContentType(responseHeaders)?.toLowerCase() ?? ""
+            if (WEB_ASSET_CONTENT_TYPES.some((prefix) => ct.startsWith(prefix))) {
+                return true
+            }
+        }
+        const fileName = (responseHeaders ? getFileFromHeaders(responseHeaders) : null) || getFileFromUrl(url)
+        if (fileName) {
+            const ext = getFileExtension(fileName).toLowerCase()
+            if (WEB_ASSET_EXTENSIONS.has(ext)) {
+                return true
             }
         }
         return false
     }
 
+    protected isInIgnoredFileFormats(fileExtension: string): boolean {
+        const ignored = Configs.getLatestConfig().ignoredFileTypes
+        if (!ignored || ignored.length === 0) return false
+        const lower = fileExtension.toLowerCase()
+        return ignored.some((item) => item.trim().toLowerCase() === lower)
+    }
+
     protected isInRegisteredFileFormats(fileExtension: string) {
         const extension = fileExtension.toLowerCase()
-        if (!Configs.getLatestConfig().registeredFileTypes.includes(extension)) {
+        if (this.isInIgnoredFileFormats(extension)) {
             return false
         }
-        return true
+        return Configs.getLatestConfig().registeredFileTypes.some(
+            (item) => item.trim().toLowerCase() === extension
+        )
+    }
+
+    protected isSiteAutoCaptureAllowed(targetUrl: string, pageUrl: string | null): boolean {
+        const siteRules = Configs.getLatestConfig().siteRules
+        const rule = findSiteRuleForUrl(pageUrl, siteRules) ?? findSiteRuleForUrl(targetUrl, siteRules)
+        return rule?.autoCapture !== false
+    }
+
+    protected isSiteFloatingBarAllowed(pageUrl: string | null, targetUrl: string): boolean {
+        const config = Configs.getLatestConfig()
+        if (!config.extensionEnabled || !config.floatingBarEnabled) {
+            return false
+        }
+        if (config.floatingBarExceptionUrls.length > 0) {
+            if (pageUrl && urlMatch(pageUrl, config.floatingBarExceptionUrls)) return false
+            if (urlMatch(targetUrl, config.floatingBarExceptionUrls)) return false
+        }
+        const rule = findSiteRuleForUrl(pageUrl, config.siteRules) ?? findSiteRuleForUrl(targetUrl, config.siteRules)
+        return rule?.showFloatingBar !== false
     }
 
     private doWeAcceptThisFileSize(contentLength: number | null | undefined): boolean {
         if (contentLength === null || contentLength === undefined || contentLength < 0) {
-            // no Content-Length header, accept it
             return true
         }
         const minKb = Configs.getLatestConfig().captureFileSizeMinimumKb || 0
         if (minKb > 0) {
-            // skip files smaller than the minimum size
             if (contentLength < minKb * 1024) {
                 return false
             }
@@ -217,68 +246,97 @@ export abstract class DownloadLinkInterceptor {
     }
 
     protected shouldHandleRequestForDirectDownload(details: WebRequest.OnHeadersReceivedDetailsType): boolean {
-        if (!(
-            details.type === "main_frame"
-            || details.type === "sub_frame"
-        )) {
+        const config = Configs.getLatestConfig()
+        if (!config.extensionEnabled) {
             return false
         }
         if (details.method !== "GET") {
             return false
         }
-        if (!Configs.getLatestConfig().autoCaptureLinks) {
-            return false
-        }
         if (!inRange(details.statusCode, 200, 299)) {
             return false
         }
-        const responseHeaders = getHeaders(details.responseHeaders)
-        if (this.isWebPageComponents(responseHeaders)) {
+
+        const isForceCapture = this.isForceCaptureShortcutPressed(details.tabId)
+        if (!isForceCapture && !(details.type === "main_frame" || details.type === "sub_frame")) {
+            return false
+        }
+        if (!isForceCapture && !config.autoCaptureLinks) {
+            return false
+        }
+        if (this.isBypassShortcutPressed(details.tabId)) {
+            return false
+        }
+
+        const downloadPage = this.getDownloadPage(details)
+        if (!isForceCapture && !this.isSiteAutoCaptureAllowed(details.url, downloadPage)) {
             return false
         }
         if (this.isInConfigBlacklist(details.originUrl || details.url)) {
             return false
         }
-        const downloadPage = this.getDownloadPage(details)
         if (downloadPage && this.isInConfigBlacklist(downloadPage)) {
             return false
         }
-        // check file size minimum requirement
-        const contentLength = getContentLength(responseHeaders)
-        if (!this.doWeAcceptThisFileSize(contentLength)) {
-            return false
+
+        const responseHeaders = getHeaders(details.responseHeaders)
+        if (isForceCapture) {
+            if (this.isWebAssetForForceCapture(details.url, responseHeaders)) {
+                return false
+            }
+            return true
         }
 
-        if (this.isBypassShortcutPressed()) {
+        if (this.isWebPageComponents(responseHeaders)) {
+            return false
+        }
+        const contentLength = getEffectiveMediaSize(responseHeaders)
+        if (!this.doWeAcceptThisFileSize(contentLength)) {
             return false
         }
 
         return this.isDirectDownloadContent(details, responseHeaders)
     }
 
-    private isBypassShortcutPressed() {
-        return BackgroundSharedState.isBypassShortcutPressed()
+    private isBypassShortcutPressed(tabId?: number) {
+        return BackgroundSharedState.isBypassShortcutPressed(tabId)
+    }
+
+    private isForceCaptureShortcutPressed(tabId?: number) {
+        return BackgroundSharedState.isForceCaptureShortcutPressed(tabId)
     }
 
     private isDirectDownloadContent(
         details: WebRequest.OnHeadersReceivedDetailsType,
         responseHeaders: Headers,
     ): boolean {
-        if (this.hasAttachmentDisposition(responseHeaders) || this.isOctetStreamDownload(responseHeaders)) {
+        const config = Configs.getLatestConfig()
+        const fileName = getFileFromHeaders(responseHeaders) ?? getFileFromUrl(details.url)
+        const ext = fileName ? getFileExtension(fileName).toLowerCase() : null
+
+        if (ext && this.isInIgnoredFileFormats(ext)) {
+            return false
+        }
+
+        // 若开启“不从在线播放器自动捕获”，内联音视频流留给浮动条嗅探而不直接抢占
+        const hasAttachment = this.hasAttachmentDisposition(responseHeaders)
+        const contentType = getContentType(responseHeaders)?.toLowerCase() ?? ""
+        if (config.dontAutoCaptureFromMediaPlayers && !hasAttachment) {
+            if (contentType.startsWith("video/") || contentType.startsWith("audio/")) {
+                return false
+            }
+            if (details.type === "sub_frame" && ext && isKnownMediaExtension(ext)) {
+                return false
+            }
+        }
+
+        if (hasAttachment || this.isOctetStreamDownload(responseHeaders)) {
             return true
         }
-        let fileName = getFileFromHeaders(responseHeaders)
-        if (fileName === null) {
-            fileName = getFileFromUrl(details.url)
-        }
-        if (fileName == null) {
+        if (!ext) {
             return false
         }
-        const ext = getFileExtension(fileName)
-        if (!this.isInRegisteredFileFormats(ext)) {
-            return false
-        }
-        return true
+        return this.isInRegisteredFileFormats(ext)
     }
 
 
@@ -350,8 +408,6 @@ export abstract class DownloadLinkInterceptor {
         }
     }
 
-    // end of helper functions
-
     redirectDownloadsToExtension(ensureReady: () => Promise<void> = async () => {}) {
         const filter: WebRequest.RequestFilter = {
             urls: ["*://*/*"],
@@ -386,7 +442,6 @@ export abstract class DownloadLinkInterceptor {
             run(() => {
                 const extra: WebRequest.OnSendHeadersOptions[] = ["requestHeaders"]
                 if (isChrome()) {
-                    // chrome does not give us all headers unless we ask it
                     extra.push("extraHeaders")
                 }
                 return extra
@@ -398,6 +453,7 @@ export abstract class DownloadLinkInterceptor {
             },
             filter,
         )
+        // 统一拓宽媒体嗅探范围：覆盖 video/audio、XHR/Fetch 流媒体清单 (m3u8/mpd)、Range 媒体及 object/other
         browser.webRequest.onResponseStarted.addListener(
             async (details) => {
                 await ensureReady()
@@ -405,36 +461,15 @@ export abstract class DownloadLinkInterceptor {
                 if (!request) {
                     return
                 }
-                this.checkForDirectMedia(details, request.finalRequest)
+                this.checkForSniffedMedia(details, request.finalRequest)
             },
             {
-                types: ["media"],
+                types: ["media", "xmlhttprequest", "other", "object"],
                 urls: ["*://*/*"],
             },
             [
                 "responseHeaders"
             ],
-        )
-        browser.webRequest.onResponseStarted.addListener(
-            async (details) => {
-                await ensureReady()
-                const request = this.pendingRequests[details.requestId]
-                if (!request) {
-                    return
-                }
-                this.checkForHLS(details, request.finalRequest)
-            }, {
-                types: ["xmlhttprequest"],
-                urls: [
-                    "http://*/*.m3u8",
-                    "https://*/*.m3u8",
-                    "http://*/*.m3u8?*",
-                    "https://*/*.m3u8?*",
-                ],
-            },
-            [
-                "responseHeaders"
-            ]
         )
         browser.webRequest.onCompleted.addListener(
             (details) => {
@@ -454,7 +489,6 @@ export abstract class DownloadLinkInterceptor {
                     request.urls.add(this.normalizeUrlForMatch(details.url))
                     request.updatedAt = Date.now()
 
-                    // Chrome MV3 下无法阻塞响应，统一收敛到 downloads.onCreated 单出口处理以杜绝双弹窗
                     if (!this.canBlockResponse()) {
                         return this.passResponse()
                     }
@@ -468,10 +502,8 @@ export abstract class DownloadLinkInterceptor {
                         request.handledOnWebRequest = true
                         return this.cancelResponse()
                     }
-                    // let the browser.download know that we handled the request here!
                     request.handledOnWebRequest = true
                     this.markUrlSent(request.finalRequest.url)
-                    // direct download
                     const responseHeaders = getHeaders(details.responseHeaders)
                     const downloadRequestItem = this.createDirectDownloadItemFromWebRequest(
                         request.finalRequest,
@@ -502,7 +534,6 @@ export abstract class DownloadLinkInterceptor {
         browser.downloads?.onCreated?.addListener(async (rawDetails) => {
             const details = rawDetails as DownloadItemWithFinalUrl
             const initialUrl = details.finalUrl || details.url
-            // filter blob:, data: etc.
             if (!initialUrl.startsWith("http")) {
                 return
             }
@@ -517,18 +548,23 @@ export abstract class DownloadLinkInterceptor {
                 return
             }
 
-            // 第一时间暂停浏览器下载以保住一次性链接，同时等待配置与后端初始化完成
             const pausePromise = this.pauseDownload(details.id)
             await Promise.all([pausePromise, ensureReady()])
 
             let handedOffToApp = false
             try {
-                if (!getLatestConfig().autoCaptureLinks) {
+                const config = getLatestConfig()
+                if (!config.extensionEnabled) {
                     return
                 }
                 const interceptedRequest = this.getInterceptedRequestByUrl(details.url, details.finalUrl)
+                const requestTabId = interceptedRequest?.finalRequest.tabId
 
-                // Firefox MV2 已在 webRequest 阶段接管，此处直接取消浏览器下载任务
+                const isForceCapture = this.isForceCaptureShortcutPressed(requestTabId)
+                if (!isForceCapture && !config.autoCaptureLinks) {
+                    return
+                }
+
                 if (interceptedRequest?.handledOnWebRequest) {
                     handedOffToApp = true
                     await this.cancelDownload(details.id)
@@ -555,24 +591,22 @@ export abstract class DownloadLinkInterceptor {
                     downloadPage = details.referrer || null
                 }
 
-                // 3 秒窗口去重：若同一链接刚发送过，直接取消浏览器重复下载任务
                 if (this.isRecentlySent(downloadUrl)) {
                     handedOffToApp = true
                     await this.cancelDownload(details.id)
                     return
                 }
 
+                if (this.isBypassShortcutPressed(requestTabId)) {
+                    return
+                }
+                if (!isForceCapture && !this.isSiteAutoCaptureAllowed(downloadUrl, downloadPage)) {
+                    return
+                }
                 if (this.isInConfigBlacklist(downloadUrl)) {
                     return
                 }
                 if (downloadPage && this.isInConfigBlacklist(downloadPage)) {
-                    return
-                }
-                const contentLength = details.fileSize
-                if (!this.doWeAcceptThisFileSize(contentLength)) {
-                    return
-                }
-                if (this.isBypassShortcutPressed()) {
                     return
                 }
 
@@ -583,23 +617,42 @@ export abstract class DownloadLinkInterceptor {
                         return
                     }
                     responseHeaders = getHeaders(response.responseHeaders)
-                    if (this.isWebPageComponents(responseHeaders)) {
-                        return
-                    }
-                    if (!this.isDirectDownloadContent(response, responseHeaders)) {
+                }
+
+                if (isForceCapture) {
+                    if (this.isWebAssetForForceCapture(downloadUrl, responseHeaders)) {
                         return
                     }
                 } else {
-                    const mime = details.mime?.toLowerCase() ?? ""
-                    if (mime.startsWith("text/") && !mime.includes("csv")) {
+                    const contentLength = responseHeaders
+                        ? (getEffectiveMediaSize(responseHeaders) ?? details.fileSize)
+                        : details.fileSize
+                    if (!this.doWeAcceptThisFileSize(contentLength)) {
                         return
                     }
-                    const fallbackName = this.extractBasename(details.filename) || getFileFromUrl(downloadUrl)
-                    const hasRegisteredExt = fallbackName
-                        ? this.isInRegisteredFileFormats(getFileExtension(fallbackName))
-                        : false
-                    if (!this.isOctetStreamMime(details.mime) && !hasRegisteredExt) {
-                        return
+
+                    if (interceptedRequest?.finalResponse && responseHeaders) {
+                        const response = interceptedRequest.finalResponse
+                        if (this.isWebPageComponents(responseHeaders)) {
+                            return
+                        }
+                        if (!this.isDirectDownloadContent(response, responseHeaders)) {
+                            return
+                        }
+                    } else {
+                        const mime = details.mime?.toLowerCase() ?? ""
+                        if (mime.startsWith("text/") && !mime.includes("csv")) {
+                            return
+                        }
+                        const fallbackName = this.extractBasename(details.filename) || getFileFromUrl(downloadUrl)
+                        const fallbackExt = fallbackName ? getFileExtension(fallbackName).toLowerCase() : null
+                        if (fallbackExt && this.isInIgnoredFileFormats(fallbackExt)) {
+                            return
+                        }
+                        const hasRegisteredExt = fallbackExt ? this.isInRegisteredFileFormats(fallbackExt) : false
+                        if (!this.isOctetStreamMime(details.mime) && !hasRegisteredExt) {
+                            return
+                        }
                     }
                 }
 
@@ -748,25 +801,119 @@ export abstract class DownloadLinkInterceptor {
         this.onMediaDetectedListener = onMediaDetectedListener
     }
 
-    private checkForHLS(details: WebRequest.OnResponseStartedDetailsType, request: WebRequest.OnSendHeadersDetailsType) {
+    private checkForSniffedMedia(
+        details: WebRequest.OnResponseStartedDetailsType,
+        request: WebRequest.OnSendHeadersDetailsType,
+    ) {
         if (!this.shouldProcessMedia(details)) {
             return
         }
-        const isHLS = this.isHLSRequest(
-            details.url,
-            getHeaders(request.requestHeaders),
-            getHeaders(details.responseHeaders),
-        );
-        if (isHLS) {
-            this.onMediaDetected(
-                details.tabId,
-                isHLS,
-            )
+        const requestHeaders = getHeaders(request.requestHeaders)
+        const responseHeaders = getHeaders(details.responseHeaders)
+
+        const hls = this.matchHLSRequest(details.url, requestHeaders, responseHeaders)
+        if (hls) {
+            this.onMediaDetected(details.tabId, hls)
+            return
+        }
+        const dash = this.matchDashRequest(details.url, requestHeaders, responseHeaders)
+        if (dash) {
+            this.onMediaDetected(details.tabId, dash)
+            return
+        }
+        const directMedia = this.matchDirectMedia(details.url, requestHeaders, responseHeaders)
+        if (directMedia) {
+            this.onMediaDetected(details.tabId, directMedia)
         }
     }
 
+    private matchHLSRequest(
+        url: string,
+        requestHeaders: Headers,
+        responseHeaders: Headers,
+    ): InterceptedMediaResult | false {
+        const contentType = getContentType(responseHeaders)?.toLowerCase() ?? ""
+        const urlNoQuery = url.split("?")[0].toLowerCase()
+        const isHlsContentType = HLS_CONTENT_TYPES.some((t) => contentType.startsWith(t) || contentType.includes(t))
+        const isHlsUrl = urlNoQuery.endsWith(".m3u8") || /\.m3u8(?:$|[/?#])/i.test(url)
+        if (!isHlsContentType && !isHlsUrl) {
+            return false
+        }
+        return {
+            type: "media",
+            mediaType: "hls",
+            url,
+            requestHeaders,
+            responseHeaders,
+        }
+    }
+
+    private matchDashRequest(
+        url: string,
+        requestHeaders: Headers,
+        responseHeaders: Headers,
+    ): InterceptedMediaResult | false {
+        const contentType = getContentType(responseHeaders)?.toLowerCase() ?? ""
+        const urlNoQuery = url.split("?")[0].toLowerCase()
+        const isDashContentType = DASH_CONTENT_TYPES.some((t) => contentType.startsWith(t) || contentType.includes(t))
+        const isDashUrl = urlNoQuery.endsWith(".mpd") || /\.mpd(?:$|[/?#])/i.test(url)
+        if (!isDashContentType && !isDashUrl) {
+            return false
+        }
+        return {
+            type: "media",
+            mediaType: "dash",
+            url,
+            requestHeaders,
+            responseHeaders,
+        }
+    }
+
+    private matchDirectMedia(
+        url: string,
+        requestHeaders: Headers,
+        responseHeaders: Headers,
+    ): InterceptedMediaResult | false {
+        if (isLikelyMediaSegmentUrl(url)) {
+            return false
+        }
+        const type = getContentType(responseHeaders)?.toLowerCase() ?? ""
+        if (type.startsWith("video/") || type.startsWith("audio/")) {
+            // 忽略 HLS 切片 MPEG-TS（video/mp2t）防止刷屏
+            if (type.startsWith("video/mp2t")) {
+                return false
+            }
+            return {
+                type: "media",
+                mediaType: "http",
+                url,
+                requestHeaders,
+                responseHeaders,
+            }
+        }
+        // 对于以 application/octet-stream 或未知 mime 传输但路径明确是 mp4/mkv/mp3 等媒体的请求也纳入嗅探
+        if (!type.startsWith("text/") && !type.includes("json") && !type.includes("javascript")) {
+            const fileName = getFileFromHeaders(responseHeaders) ?? getFileFromUrl(url)
+            const ext = fileName ? getFileExtension(fileName).toLowerCase() : null
+            if (ext && isKnownMediaExtension(ext) && !isLikelyMediaSegmentUrl(url, ext)) {
+                return {
+                    type: "media",
+                    mediaType: "http",
+                    url,
+                    requestHeaders,
+                    responseHeaders,
+                }
+            }
+        }
+        return false
+    }
+
     private shouldProcessMedia(details: WebRequest.OnResponseStartedDetailsType | WebRequest.OnCompletedDetailsType) {
-        if (!Configs.getLatestConfig().popupEnabled) {
+        const config = Configs.getLatestConfig()
+        if (!config.extensionEnabled || !config.popupEnabled) {
+            return false
+        }
+        if (!inRange(details.statusCode, 200, 299)) {
             return false
         }
         const resourceUrl = details.originUrl || details.url;
@@ -785,29 +932,15 @@ export abstract class DownloadLinkInterceptor {
                 return false
             }
         }
-        // check file size minimum requirement
-        const contentLength = getContentLength(getHeaders(details.responseHeaders))
-        if (!this.doWeAcceptThisFileSize(contentLength)) {
+        if (!this.isSiteFloatingBarAllowed(downloadPage, details.url)) {
+            // 仅禁用浮动条展示，但如果用户打开 Popup 查看嗅探媒体则可继续记录
+            // 如果站点明确禁止，则交由 MediaOnTab.shouldIncludeInFloatingBar 控制浮动条展示
+        }
+        const effectiveSize = getEffectiveMediaSize(getHeaders(details.responseHeaders))
+        if (!this.doWeAcceptThisFileSize(effectiveSize)) {
             return false
         }
         return true
-    }
-
-    private checkForDirectMedia(details: WebRequest.OnResponseStartedDetailsType, request: WebRequest.OnSendHeadersDetailsType) {
-        if (!this.shouldProcessMedia(details)) {
-            return
-        }
-        const isMedia = this.isDirectMedia(
-            details.url,
-            getHeaders(request.requestHeaders),
-            getHeaders(details.responseHeaders),
-        );
-        if (isMedia) {
-            this.onMediaDetected(
-                details.tabId,
-                isMedia,
-            )
-        }
     }
 
     private isInMediaBlackList(url: string) {

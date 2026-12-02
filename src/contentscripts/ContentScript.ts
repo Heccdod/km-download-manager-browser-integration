@@ -1,4 +1,4 @@
-import {getLinksFromSelection} from "~/utils/LinkExtractor";
+import {getAllLinksFromPage, getLinksFromSelection} from "~/utils/LinkExtractor";
 import * as selectionPopup from "~/popup/selection/SelectionPopup";
 import * as MediaPopup from "~/popup/media/MediaSelectionPopup";
 import {debounce} from "~/utils/Debaunce";
@@ -6,16 +6,19 @@ import * as mousePosition from "~/utils/MouseUtil"
 import * as HoldingKeyTracker from "~/utils/HoldingKeyTracker"
 import * as Configs from "~/configs/Config"
 import {run} from "~/utils/ScopeFunctions";
-import {onMessage} from "webext-bridge/content-script"
+import {onMessage, sendMessage} from "webext-bridge/content-script"
 import {createAlertStringForMyExtension} from "~/utils/AlertMessageCreator";
 import {addDownloads} from "~/contentscripts/AddDownloads";
-import {sendMessage} from "webext-bridge/content-script";
 import {DefinedCommands} from "~/message/Commands";
 import {defineExtensionEntry} from "~/utils/DefineExtensionEntry";
 import ContentScriptEntryType from "~/utils/EntryPointTypes/ContentScript/ContentScriptEntryType";
 import {t} from "~/i18n/I18n";
+import {shortcutMatches} from "~/utils/Shortcut";
+import type {DomMediaCandidatePayload} from "~/shim";
 
 const showPopupDelayed = debounce(500)
+const reportDomMediaDelayed = debounce(1200)
+const reportedDomMediaUrls = new Set<string>()
 
 async function checkAndReportLinks() {
     const selection = window.getSelection();
@@ -23,8 +26,17 @@ async function checkAndReportLinks() {
         alert(createAlertStringForMyExtension(t("popup_alert_nothing_selected")))
         return
     }
-    let downloadItems = getLinksFromSelection(selection)
+    const downloadItems = getLinksFromSelection(selection)
     if (downloadItems.length == 0) {
+        alert(createAlertStringForMyExtension(t("popup_alert_no_link_detected")))
+        return
+    }
+    await addDownloads(downloadItems)
+}
+
+async function checkAndReportAllPageLinks() {
+    const downloadItems = getAllLinksFromPage()
+    if (downloadItems.length === 0) {
         alert(createAlertStringForMyExtension(t("popup_alert_no_link_detected")))
         return
     }
@@ -33,8 +45,54 @@ async function checkAndReportLinks() {
 
 let lastSelectionConsumed = true
 
-function shouldCreatePopup() {
-    return lastSelectionConsumed && Configs.getLatestConfig().popupEnabled
+function shouldCreateSelectionPopup() {
+    const config = Configs.getLatestConfig()
+    return (
+        lastSelectionConsumed
+        && config.extensionEnabled
+        && config.popupEnabled
+        && config.floatingBarSelectionEnabled
+    )
+}
+
+function scanAndReportDomMedia() {
+    const config = Configs.getLatestConfig()
+    if (!config.extensionEnabled || !config.popupEnabled) {
+        return
+    }
+    const candidates: DomMediaCandidatePayload[] = []
+    const mediaElements = document.querySelectorAll<HTMLMediaElement>("video, audio")
+    for (const el of mediaElements) {
+        const urls = new Set<string>()
+        if (el.currentSrc) urls.add(el.currentSrc)
+        if (el.src) urls.add(el.src)
+        for (const sourceEl of el.querySelectorAll<HTMLSourceElement>("source[src]")) {
+            if (sourceEl.src) urls.add(sourceEl.src)
+        }
+        const mimeHint = el.tagName === "AUDIO" ? "audio/mp4" : "video/mp4"
+        for (const rawUrl of urls) {
+            if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
+                continue
+            }
+            if (reportedDomMediaUrls.has(rawUrl)) {
+                continue
+            }
+            reportedDomMediaUrls.add(rawUrl)
+            candidates.push({
+                url: rawUrl,
+                pageUrl: location.href,
+                mimeHint,
+                titleHint: document.title || undefined,
+            })
+        }
+    }
+    if (candidates.length > 0) {
+        void sendMessage(DefinedCommands.REPORT_DOM_MEDIA, candidates, "background").catch(() => {})
+    }
+}
+
+function syncHoldingKeyBestEffort(shortcut: string) {
+    void sendMessage(DefinedCommands.SET_HOLDING_KEY, shortcut, "background").catch(() => {})
 }
 
 export default defineExtensionEntry()
@@ -43,12 +101,14 @@ export default defineExtensionEntry()
         try {
             mousePosition.boot()
             HoldingKeyTracker.boot()
+            MediaPopup.initPopupSubscriptions()
+
             selectionPopup.setOnPopupClicked(async () => {
-                checkAndReportLinks()
+                void checkAndReportLinks()
             })
             MediaPopup.setItemClickListener((media) => {
-                const addDownloadType = media.type
-                addDownloads([
+                const addDownloadType = media.sendType ?? (media.type === "hls" ? "hls" : "http")
+                void addDownloads([
                     {
                         link: media.uri,
                         suggestedName: media.suggestedFullName ?? "",
@@ -60,6 +120,17 @@ export default defineExtensionEntry()
                 ])
                 MediaPopup.toggleList(false)
             })
+            MediaPopup.setDownloadAllListener((items) => {
+                void addDownloads(items.map((media) => ({
+                    link: media.uri,
+                    suggestedName: media.suggestedFullName ?? "",
+                    type: media.sendType ?? (media.type === "hls" ? "hls" : "http"),
+                    downloadPage: location.href,
+                    headers: media.requestHeaders ?? null,
+                    description: null,
+                })))
+                MediaPopup.toggleList(false)
+            })
 
             document.addEventListener("selectionchange", () => {
                 lastSelectionConsumed = true
@@ -69,14 +140,45 @@ export default defineExtensionEntry()
                 }
             })
 
-            document.addEventListener("mousedown", () => {
+            // 在点击发起请求之前即同步按键状态，并在左键强制快捷键匹配时直接接管 <a href>
+            document.addEventListener("mousedown", (mouseEvent) => {
                 showPopupDelayed.cancel()
-            })
+                const shortcut = HoldingKeyTracker.getHoldingShortcut(mouseEvent)
+                if (shortcut) {
+                    syncHoldingKeyBestEffort(shortcut)
+                }
+            }, true)
+
+            document.addEventListener("click", (mouseEvent) => {
+                if (mouseEvent.button !== 0) return
+                const config = Configs.getLatestConfig()
+                if (!config.extensionEnabled || !config.forceCaptureOnLeftClick || !config.forceCaptureShortcut) {
+                    return
+                }
+                const shortcut = HoldingKeyTracker.getHoldingShortcut(mouseEvent)
+                if (!shortcut || !shortcutMatches(shortcut, config.forceCaptureShortcut)) {
+                    return
+                }
+                const anchor = (mouseEvent.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null
+                if (!anchor || !anchor.href) return
+                if (!anchor.href.startsWith("http://") && !anchor.href.startsWith("https://")) return
+
+                mouseEvent.preventDefault()
+                mouseEvent.stopPropagation()
+                void sendMessage(DefinedCommands.FORCE_CAPTURE_LINK, {
+                    link: anchor.href,
+                    downloadPage: location.href,
+                    headers: null,
+                    description: anchor.innerText?.trim() || null,
+                    suggestedName: anchor.getAttribute("download")?.trim() || null,
+                    type: "http",
+                }, "background").catch(() => {})
+            }, true)
 
             document.addEventListener("mouseup", (mouseEvent) => {
                 showPopupDelayed(() => {
                     const mousePositionInPage = mousePosition.getMousePositionInPage();
-                    if (!shouldCreatePopup() || mousePositionInPage === null) {
+                    if (!shouldCreateSelectionPopup() || mousePositionInPage === null) {
                         return;
                     }
                     const selection = window.getSelection();
@@ -100,7 +202,7 @@ export default defineExtensionEntry()
                             HoldingKeyTracker.getHoldingShortcut(mouseEvent),
                             "background"
                         )
-                    } catch (e) {
+                    } catch {
                         // ignored
                     } finally {
                         HoldingKeyTracker.clear()
@@ -114,17 +216,31 @@ export default defineExtensionEntry()
             onMessage(DefinedCommands.SHOW_ALERT, (msg) => {
                 alert(createAlertStringForMyExtension(msg.data))
             })
-            onMessage(DefinedCommands.CHECK_SELECTED_TEXT_FOR_LINKS, (msg) => {
-                checkAndReportLinks()
+            onMessage(DefinedCommands.CHECK_SELECTED_TEXT_FOR_LINKS, () => {
+                void checkAndReportLinks()
+            })
+            onMessage(DefinedCommands.EXTRACT_ALL_PAGE_LINKS, () => {
+                void checkAndReportAllPageLinks()
             })
             onMessage(DefinedCommands.DOWNLOADABLE_MEDIA_DETECTED, (msg) => {
                 MediaPopup.updatePopup(msg.data)
             })
+
+            // DOM 兜底媒体扫描 + 防抖监听动态挂载的 <video>/<audio>
+            reportDomMediaDelayed(() => scanAndReportDomMedia())
+            const observer = new MutationObserver(() => {
+                reportDomMediaDelayed(() => scanAndReportDomMedia())
+            })
+            if (document.documentElement) {
+                observer.observe(document.documentElement, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ["src"],
+                })
+            }
         } catch (e) {
             console.log("failed to load ab-dm-extension", e)
             throw e
         }
     })
-
-
-

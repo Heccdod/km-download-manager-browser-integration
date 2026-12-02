@@ -231,5 +231,101 @@
   },
   "config_app_sync_error": {
     "message": "同步失败（请确认本地桌面端已启动且端口/密钥匹配）"
+  },
+  "context_menu_download_all_links_with_abdm": {
+    "message": "使用 KMDM 下载全部链接"
+  },
+  "media_floating_bar_download": {
+    "message": "下载此媒体"
+  },
+  "media_floating_bar_download_all": {
+    "message": "全部下载"
+  },
+  "popup_connection_settings": {
+    "message": "连接与同步设置"
+  },
+  "popup_master_switch_title": {
+    "message": "启用 KMDM 浏览器扩展"
+  },
+  "popup_master_switch_on_desc": {
+    "message": "正在监听网页下载并自动嗅探流媒体"
+  },
+  "popup_master_switch_off_desc": {
+    "message": "已暂停 - 浏览器将使用原生方式下载"
+  },
+  "popup_site_settings_title": {
+    "message": "当前站点设置"
+  },
+  "popup_site_settings_unsupported": {
+    "message": "当前页面不支持站点规则（仅限 http/https 网页）。"
+  },
+  "popup_site_auto_capture": {
+    "message": "此站点自动捕获下载"
+  },
+  "popup_site_floating_bar": {
+    "message": "显示媒体下载浮动条"
+  },
+  "popup_site_advanced_toggle": {
+    "message": "展开高级站点规则（线程 / 并发 / 限速 / UA / 认证）"
+  },
+  "popup_site_threads": {
+    "message": "线程数"
+  },
+  "popup_site_max_concurrent": {
+    "message": "并发上限"
+  },
+  "popup_site_speed_limit_kbps": {
+    "message": "限速 (KB/s)"
+  },
+  "popup_site_user_agent": {
+    "message": "站点 User-Agent"
+  },
+  "popup_site_username": {
+    "message": "用户名"
+  },
+  "popup_site_password": {
+    "message": "密码"
+  },
+  "popup_site_reset": {
+    "message": "恢复默认"
+  },
+  "popup_site_save_sync": {
+    "message": "保存并同步到 KMDM"
+  },
+  "popup_site_saved": {
+    "message": "已同步"
+  },
+  "site_rule_follow_global": {
+    "message": "全局"
+  },
+  "site_rule_enabled": {
+    "message": "开启"
+  },
+  "site_rule_disabled": {
+    "message": "关闭"
+  },
+  "popup_sniffed_media_title": {
+    "message": "当前页嗅探媒体"
+  },
+  "popup_sniffed_media_empty": {
+    "message": "当前页面暂未嗅探到可下载的音视频流。"
+  },
+  "popup_show_all": {
+    "message": "展开全部"
+  },
+  "popup_collapse": {
+    "message": "收起"
+  },
+  "options_connection_title": {
+    "message": "连接与同步配置"
+  },
+  "options_moved_to_desktop_notice": {
+    "message": "文件类型过滤、快捷键、右键菜单、媒体浮动条与站点规则等设置已统一归并至 KMDM 桌面端「设置 -> 配置 / 站点管理」，扩展会自动双向同步。"
+  },
+  "config_allow_pass_if_not_respond": {
+    "message": "桌面端未响应时回退浏览器下载"
+  },
+  "config_allow_pass_if_not_respond_description": {
+    "message": "当本地 KMDM 未运行或端口不可达时，允许浏览器继续执行常规下载。"
   }
 }

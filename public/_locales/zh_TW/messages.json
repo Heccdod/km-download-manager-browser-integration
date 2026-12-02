@@ -231,5 +231,101 @@
   },
   "config_app_sync_error": {
     "message": "同步失敗（請確認本機桌面端已啟動且連接埠/金鑰相符）"
+  },
+  "context_menu_download_all_links_with_abdm": {
+    "message": "使用 KMDM 下載全部連結"
+  },
+  "media_floating_bar_download": {
+    "message": "下載此媒體"
+  },
+  "media_floating_bar_download_all": {
+    "message": "全部下載"
+  },
+  "popup_connection_settings": {
+    "message": "連線與同步設定"
+  },
+  "popup_master_switch_title": {
+    "message": "啟用 KMDM 瀏覽器擴充功能"
+  },
+  "popup_master_switch_on_desc": {
+    "message": "正在監聽網頁下載並自動嗅探串流媒體"
+  },
+  "popup_master_switch_off_desc": {
+    "message": "已暫停 - 瀏覽器將使用原生方式下載"
+  },
+  "popup_site_settings_title": {
+    "message": "目前網站設定"
+  },
+  "popup_site_settings_unsupported": {
+    "message": "目前頁面不支援網站規則（僅限 http/https 網頁）。"
+  },
+  "popup_site_auto_capture": {
+    "message": "此網站自動擷取下載"
+  },
+  "popup_site_floating_bar": {
+    "message": "顯示媒體下載浮動列"
+  },
+  "popup_site_advanced_toggle": {
+    "message": "展開進階網站規則（執行緒 / 並行 / 限速 / UA / 驗證）"
+  },
+  "popup_site_threads": {
+    "message": "執行緒數"
+  },
+  "popup_site_max_concurrent": {
+    "message": "並行上限"
+  },
+  "popup_site_speed_limit_kbps": {
+    "message": "限速 (KB/s)"
+  },
+  "popup_site_user_agent": {
+    "message": "網站 User-Agent"
+  },
+  "popup_site_username": {
+    "message": "使用者名稱"
+  },
+  "popup_site_password": {
+    "message": "密碼"
+  },
+  "popup_site_reset": {
+    "message": "重設網站"
+  },
+  "popup_site_save_sync": {
+    "message": "儲存並同步至 KMDM"
+  },
+  "popup_site_saved": {
+    "message": "已同步"
+  },
+  "site_rule_follow_global": {
+    "message": "全域"
+  },
+  "site_rule_enabled": {
+    "message": "開啟"
+  },
+  "site_rule_disabled": {
+    "message": "關閉"
+  },
+  "popup_sniffed_media_title": {
+    "message": "本頁嗅探媒體"
+  },
+  "popup_sniffed_media_empty": {
+    "message": "目前分頁尚未嗅探到可下載的影音串流。"
+  },
+  "popup_show_all": {
+    "message": "展開全部"
+  },
+  "popup_collapse": {
+    "message": "收合"
+  },
+  "options_connection_title": {
+    "message": "連線與同步設定"
+  },
+  "options_moved_to_desktop_notice": {
+    "message": "檔案類型過濾、快速鍵、右鍵選單、媒體浮動列與網站規則等設定已統一整合至 KMDM 桌面端「設定 -> 配置 / 網站管理」，擴充功能會自動雙向同步。"
+  },
+  "config_allow_pass_if_not_respond": {
+    "message": "桌面端未回應時退回瀏覽器下載"
+  },
+  "config_allow_pass_if_not_respond_description": {
+    "message": "當本機 KMDM 未執行或連接埠無法連線時，允許瀏覽器繼續執行一般下載。"
   }
 }

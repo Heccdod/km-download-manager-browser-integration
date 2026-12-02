@@ -5,6 +5,7 @@ import {z} from "~/utils/Zod";
 import {lazy} from "~/utils/Lazy";
 import {isMac} from "~/utils/platform/Platform";
 import {BehaviorSubject, Observable} from "rxjs";
+import type {MediaFloatingRule, SyncedSiteRule} from "~/interfaces/SyncConfig";
 
 let _currentConfig: Config | null = null
 
@@ -63,30 +64,69 @@ export const MAX_ALLOWED_PORT = 65535
 export const SUPPORTED_LANGUAGES = ["auto", "zh_CN", "zh_TW", "en"] as const
 export type LanguageOption = typeof SUPPORTED_LANGUAGES[number]
 
+export const DEFAULT_REGISTERED_FILE_TYPES: string[] = [
+    "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso",
+    "exe", "msi", "apk", "dmg", "deb", "rpm", "jar", "bin",
+    "mp4", "mkv", "webm", "avi", "mov", "mpeg", "3gp",
+    "mp3", "flac", "wav", "aac",
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "srt",
+]
+
+export const DEFAULT_MEDIA_FLOATING_RULES: MediaFloatingRule[] = [
+    {extension: "FLV", enabled: true, minSizeKb: 0},
+    {extension: "MP3", enabled: true, minSizeKb: 50},
+    {extension: "MP4", enabled: true, minSizeKb: 0},
+    {extension: "M4A", enabled: true, minSizeKb: 0},
+    {extension: "MPG", enabled: true, minSizeKb: 0},
+    {extension: "MPEG", enabled: true, minSizeKb: 0},
+    {extension: "AVI", enabled: true, minSizeKb: 0},
+    {extension: "WMV", enabled: true, minSizeKb: 0},
+    {extension: "WMA", enabled: true, minSizeKb: 0},
+    {extension: "WEBM", enabled: true, minSizeKb: 0},
+    {extension: "MKV", enabled: true, minSizeKb: 0},
+    {extension: "M3U8", enabled: true, minSizeKb: 0},
+    {extension: "MPD", enabled: true, minSizeKb: 0},
+    {extension: "OGG", enabled: true, minSizeKb: 0},
+]
+
+const MediaFloatingRuleSchema = z.object({
+    extension: z.string(),
+    enabled: z.boolean().catch(true),
+    minSizeKb: z.int().catch(0),
+})
+
+const SyncedSiteRuleSchema = z.object({
+    host: z.string(),
+    username: z.string().nullable().optional().catch(null),
+    password: z.string().nullable().optional().catch(null),
+    userAgent: z.string().nullable().optional().catch(null),
+    threadCount: z.int().nullable().optional().catch(null),
+    maxConcurrentDownloads: z.int().nullable().optional().catch(null),
+    speedLimit: z.number().nullable().optional().catch(null),
+    autoCapture: z.boolean().nullable().optional().catch(null),
+    showFloatingBar: z.boolean().nullable().optional().catch(null),
+})
+
 /**
  * ensure all keys have a catch block
  * otherwise the parse may fail!
  */
 const ConfigType = z.object({
     language: z.enum(SUPPORTED_LANGUAGES).catch("auto"),
+    extensionEnabled: z.boolean().catch(true),
     autoCaptureLinks: z.boolean().catch(true),
     popupEnabled: z.boolean().catch(true),
     contextMenuEnabled: z.boolean().catch(true),
+    contextMenuDownloadLink: z.boolean().catch(true),
+    contextMenuDownloadAllLinks: z.boolean().catch(true),
+    contextMenuDownloadSelection: z.boolean().catch(true),
     port: z.int()
         .min(MIN_ALLOWED_PORT)
         .max(MAX_ALLOWED_PORT)
         .catch(Constants.defaultPort),
     sendHeaders: z.boolean().catch(true),
-    registeredFileTypes: z.array(z.string()).catch(
-        [
-            "zip", "rar", "7z", "iso", "tar", "gz",
-            "exe", "msi", "deb", "jar", "apk", "bin",
-            "mp3", "aac",
-            "pdf",
-            "mp4", "3gp", "avi", "mkv", "wav", "mpeg",
-            "srt",
-        ]
-    ),
+    registeredFileTypes: z.array(z.string()).catch(() => [...DEFAULT_REGISTERED_FILE_TYPES]),
+    ignoredFileTypes: z.array(z.string()).catch([]),
     allowPassDownloadIfAppNotRespond: z.boolean().catch(true),
     closeNewTabIfItWasCaptured: z.boolean().catch(true),
     silentAddDownload: z.boolean().catch(false),
@@ -100,6 +140,16 @@ const ConfigType = z.object({
         }
         return "Delete"
     }),
+    forceCaptureShortcut: z.string().catch(""),
+    forceCaptureOnLeftClick: z.boolean().catch(false),
+    forceCaptureIgnoreWebAssets: z.boolean().catch(true),
+    floatingBarEnabled: z.boolean().catch(true),
+    floatingBarStyle: z.enum(["full", "mini"]).catch("full"),
+    floatingBarSelectionEnabled: z.boolean().catch(true),
+    floatingBarMediaTypes: z.array(MediaFloatingRuleSchema).catch(() => [...DEFAULT_MEDIA_FLOATING_RULES]),
+    floatingBarExceptionUrls: z.array(z.string()).catch([]),
+    dontAutoCaptureFromMediaPlayers: z.boolean().catch(true),
+    siteRules: z.array(SyncedSiteRuleSchema).catch([] as SyncedSiteRule[]),
     apiKey: z.string().catch(""),
     syncWithLocalApp: z.boolean().catch(true),
     syncLanguageFromApp: z.boolean().catch(true),

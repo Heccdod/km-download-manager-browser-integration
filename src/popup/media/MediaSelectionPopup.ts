@@ -1,306 +1,651 @@
-import {DownloadableMedia} from "~/media/MediaOnTab"
-import * as Configs from "~/configs/Config"
-import {distinctUntilChanged, map} from "rxjs"
-import {t} from "~/i18n/I18n"
+import {DownloadableMedia} from "~/media/MediaOnTab";
+import * as Configs from "~/configs/Config";
+import {distinctUntilChanged, map} from "rxjs";
+import {t} from "~/i18n/I18n";
+import {findSiteRuleForUrl} from "~/utils/SiteRuleMatcher";
+import urlMatch from "match-url-wildcard";
 
-let popupEl: HTMLDivElement | null = null
-let dismissed = false
-let listVisible = false // start collapsed
-let onItemClick: ((item: DownloadableMedia) => void) | undefined
-let languageSubscribed = false
+const HOST_TAG_CLASS = "kmdm-media-floating-host";
 
-function refreshPopupTitle() {
-    if (!popupEl) return
-    const titleEl = popupEl.querySelector<HTMLSpanElement>(".abdm-media-title")
-    if (titleEl) {
-        titleEl.textContent = t("download_media_title")
+let hostEl: HTMLDivElement | null = null;
+let shadowRoot: ShadowRoot | null = null;
+let dismissed = false;
+let listVisible = false;
+let lastItems: DownloadableMedia[] = [];
+let onItemClick: ((item: DownloadableMedia) => void) | undefined;
+let onDownloadAll: ((items: DownloadableMedia[]) => void) | undefined;
+let configSubscribed = false;
+
+let dragPinnedPos: {left: number; top: number} | null = null;
+let isDragging = false;
+let trackRafId: number | null = null;
+let playerObserver: ResizeObserver | null = null;
+let trackedPlayer: HTMLMediaElement | null = null;
+
+function resolveThemeMode(): "dark" | "light" {
+    try {
+        const config = Configs.getLatestConfig();
+        if (config.syncWithLocalApp && config.syncThemeFromApp) {
+            return config.syncedThemeMode;
+        }
+    } catch {
+        // ignore before config boot
+    }
+    return window.matchMedia?.("(prefers-color-scheme: light)")?.matches ? "light" : "dark";
+}
+
+function getFloatingStyleMode(): "full" | "mini" {
+    try {
+        return Configs.getLatestConfig().floatingBarStyle === "mini" ? "mini" : "full";
+    } catch {
+        return "full";
     }
 }
 
-function ensureLanguageSubscription() {
-    if (languageSubscribed) return
-    languageSubscribed = true
+function isFloatingBarPermittedByConfig(): boolean {
+    try {
+        const config = Configs.getLatestConfig();
+        if (!config.extensionEnabled || !config.popupEnabled || !config.floatingBarEnabled) {
+            return false;
+        }
+        const href = location.href;
+        if (config.floatingBarExceptionUrls.length > 0 && urlMatch(href, config.floatingBarExceptionUrls)) {
+            return false;
+        }
+        const siteRule = findSiteRuleForUrl(href, config.siteRules);
+        if (siteRule?.showFloatingBar === false) {
+            return false;
+        }
+        return true;
+    } catch {
+        return true;
+    }
+}
+
+function applyThemeAndStyleClasses() {
+    if (!shadowRoot) return;
+    const shell = shadowRoot.querySelector<HTMLDivElement>(".kmdm-shell");
+    if (!shell) return;
+    const theme = resolveThemeMode();
+    const styleMode = getFloatingStyleMode();
+    shell.setAttribute("data-theme", theme);
+    shell.setAttribute("data-mode", styleMode);
+    if (document.fullscreenElement) {
+        shell.style.display = "none";
+    } else {
+        shell.style.display = "flex";
+    }
+    const titleEl = shadowRoot.querySelector<HTMLSpanElement>(".kmdm-title");
+    if (titleEl) {
+        titleEl.textContent = t("media_floating_bar_download");
+    }
+    const dlAllBtn = shadowRoot.querySelector<HTMLButtonElement>(".kmdm-download-all-btn");
+    if (dlAllBtn) {
+        dlAllBtn.textContent = t("media_floating_bar_download_all");
+    }
+}
+
+export function initPopupSubscriptions() {
+    if (configSubscribed) return;
+    configSubscribed = true;
     try {
         Configs.getOnChanged()
-            .pipe(map(c => c.language), distinctUntilChanged())
+            .pipe(
+                map((c) => ({
+                    lang: c.language,
+                    theme: c.syncedThemeMode,
+                    syncTheme: c.syncThemeFromApp,
+                    style: c.floatingBarStyle,
+                    enabled: c.extensionEnabled && c.popupEnabled && c.floatingBarEnabled,
+                })),
+                distinctUntilChanged(
+                    (a, b) =>
+                        a.lang === b.lang
+                        && a.theme === b.theme
+                        && a.syncTheme === b.syncTheme
+                        && a.style === b.style
+                        && a.enabled === b.enabled
+                ),
+            )
             .subscribe(() => {
-                refreshPopupTitle()
-            })
+                if (!isFloatingBarPermittedByConfig()) {
+                    removePopupDom();
+                    return;
+                }
+                if (hostEl) {
+                    applyThemeAndStyleClasses();
+                    schedulePositionUpdate();
+                } else if (!dismissed && lastItems.length > 0) {
+                    updatePopup(lastItems);
+                }
+            });
     } catch {
-        languageSubscribed = false
+        configSubscribed = false;
+    }
+
+    document.addEventListener("fullscreenchange", () => {
+        if (hostEl) {
+            applyThemeAndStyleClasses();
+        }
+    });
+    window.addEventListener("scroll", () => schedulePositionUpdate(), {passive: true});
+    window.addEventListener("resize", () => schedulePositionUpdate(), {passive: true});
+}
+
+function schedulePositionUpdate() {
+    if (!hostEl || dragPinnedPos || isDragging) return;
+    if (trackRafId !== null) return;
+    trackRafId = window.requestAnimationFrame(() => {
+        trackRafId = null;
+        repositionNearMediaPlayer();
+    });
+}
+
+function removePopupDom() {
+    if (playerObserver) {
+        playerObserver.disconnect();
+        playerObserver = null;
+    }
+    trackedPlayer = null;
+    if (hostEl) {
+        hostEl.remove();
+        hostEl = null;
+        shadowRoot = null;
     }
 }
 
-/**
- * Create the main popup element
- */
-function createPopup() {
-    if (popupEl) return popupEl
-    ensureLanguageSubscription()
-    const downloadMediaTitle = t("download_media_title")
-    const wrapper = document.createElement("div")
-    wrapper.className = "abdm-extension"
-    wrapper.style.position = "fixed"
-    wrapper.style.top = "8px"
-    wrapper.style.left = "8px"
-    wrapper.style.zIndex = "999999"
-    wrapper.style.display = "flex"
-    wrapper.style.flexDirection = "column"
-    wrapper.style.alignItems = "start"
-    wrapper.style.gap = "2px"
-    wrapper.style.direction = "ltr"
+function createPopup(): ShadowRoot {
+    if (shadowRoot && hostEl && document.body?.contains(hostEl)) {
+        return shadowRoot;
+    }
+    initPopupSubscriptions();
 
-    // Create style element using textContent to avoid CSP violation
-    const styleEl = document.createElement("style")
+    const host = document.createElement("div");
+    host.className = HOST_TAG_CLASS;
+    host.style.position = "fixed";
+    host.style.top = "14px";
+    host.style.right = "14px";
+    host.style.zIndex = "2147483645";
+    host.style.pointerEvents = "auto";
+    host.style.direction = "ltr";
+
+    const root = host.attachShadow({mode: "open"});
+
+    const styleEl = document.createElement("style");
     styleEl.textContent = `
-      .abdm-extension * {
-        font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
-        box-sizing: border-box;
+      :host {
+        all: initial;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
       }
-      .abdm-media-header {
+      .kmdm-shell {
+        --kmdm-bg: rgba(18, 22, 32, 0.78);
+        --kmdm-bg-list: rgba(15, 19, 28, 0.88);
+        --kmdm-border: rgba(255, 255, 255, 0.14);
+        --kmdm-text: #F1F5F9;
+        --kmdm-muted: #94A3B8;
+        --kmdm-hover: rgba(255, 255, 255, 0.08);
+        --kmdm-accent: #10B981;
+        --kmdm-accent-soft: rgba(16, 185, 129, 0.16);
+        --kmdm-shadow: 0 12px 32px rgba(0, 0, 0, 0.34), 0 2px 8px rgba(0, 0, 0, 0.2);
+
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+        color: var(--kmdm-text);
+        font-size: 12px;
+        user-select: none;
+      }
+      .kmdm-shell[data-theme="light"] {
+        --kmdm-bg: rgba(255, 255, 255, 0.84);
+        --kmdm-bg-list: rgba(252, 253, 255, 0.94);
+        --kmdm-border: rgba(15, 23, 42, 0.12);
+        --kmdm-text: #0F172A;
+        --kmdm-muted: #64748B;
+        --kmdm-hover: rgba(15, 23, 42, 0.06);
+        --kmdm-accent: #059669;
+        --kmdm-accent-soft: rgba(5, 150, 105, 0.12);
+        --kmdm-shadow: 0 10px 28px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08);
+      }
+
+      .kmdm-pill {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        background: var(--kmdm-bg);
+        backdrop-filter: blur(16px) saturate(160%);
+        -webkit-backdrop-filter: blur(16px) saturate(160%);
+        border: 1px solid var(--kmdm-border);
+        box-shadow: var(--kmdm-shadow);
+        cursor: pointer;
+        transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+      }
+      .kmdm-pill:hover {
+        border-color: var(--kmdm-accent);
+        transform: translateY(-1px);
+      }
+
+      .kmdm-shell[data-mode="mini"] .kmdm-pill {
+        padding: 5px;
+        gap: 4px;
+      }
+      .kmdm-shell[data-mode="mini"] .kmdm-title,
+      .kmdm-shell[data-mode="mini"] .kmdm-drag {
+        display: none;
+      }
+
+      .kmdm-drag {
+        display: flex;
+        align-items: center;
+        color: var(--kmdm-muted);
+        cursor: grab;
+        padding: 2px;
+      }
+      .kmdm-drag:active {
+        cursor: grabbing;
+      }
+      .kmdm-logo {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        overflow: hidden;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .kmdm-title {
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+      }
+      .kmdm-count {
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--kmdm-accent-soft);
+        color: var(--kmdm-accent);
+        font-size: 11px;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .kmdm-close {
+        width: 18px;
+        height: 18px;
+        border-radius: 999px;
+        border: none;
+        background: transparent;
+        color: var(--kmdm-muted);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        transition: background-color 0.15s ease, color 0.15s ease;
+      }
+      .kmdm-close:hover {
+        background: var(--kmdm-hover);
+        color: var(--kmdm-text);
+      }
+
+      .kmdm-panel {
+        width: 310px;
+        max-width: calc(100vw - 24px);
+        background: var(--kmdm-bg-list);
+        backdrop-filter: blur(20px) saturate(160%);
+        -webkit-backdrop-filter: blur(20px) saturate(160%);
+        border: 1px solid var(--kmdm-border);
+        border-radius: 14px;
+        box-shadow: var(--kmdm-shadow);
+        overflow: hidden;
+        display: none;
+      }
+      .kmdm-panel.open {
+        display: flex;
+        flex-direction: column;
+      }
+      .kmdm-panel-bar {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
-        border-radius: 16px;
-        padding: 6px 12px;
-        background: linear-gradient(to bottom right, #2E3038, #171820);
-        border: rgba(255,255,255,0.25) solid 1px;
-        box-shadow: rgba(0,0,0,0.07) 0px 1px 2px, rgba(0,0,0,0.07) 0px 2px 4px, rgba(0,0,0,0.07) 0px 4px 8px;
-        cursor: pointer;
-        color: #aaaaaa;
-        font-size: 12px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--kmdm-border);
+        font-size: 11px;
+        color: var(--kmdm-muted);
       }
-      .abdm-media-header .appIcon,
-      .abdm-media-header .title-wrapper,
-      .abdm-media-header .abdm-media-close-btn {
+      .kmdm-download-all-btn {
+        border: 1px solid var(--kmdm-accent);
+        background: var(--kmdm-accent-soft);
+        color: var(--kmdm-accent);
+        border-radius: 999px;
+        padding: 3px 10px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: opacity 0.15s ease;
+      }
+      .kmdm-download-all-btn:hover {
+        opacity: 0.85;
+      }
+      .kmdm-list {
+        max-height: 280px;
+        overflow-y: auto;
+      }
+      .kmdm-item {
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--kmdm-border);
+        cursor: pointer;
         display: flex;
         align-items: center;
+        gap: 10px;
+        transition: background-color 0.15s ease;
       }
-      .abdm-media-header .appIcon {
-        width: 12px;
-        height: 12px;
-        flex-shrink: 0;
-      }
-      .abdm-media-header .title-wrapper {
-        gap: 4px;
-        user-select: none; /* header text not selectable */
-      }
-      .abdm-media-header .abdm-media-close-btn {
-        cursor: pointer;
-        width: 12px;
-        height: 12px;
-        flex-shrink: 0;
-        color: #aaa;
-      }
-      .abdm-media-header .abdm-media-close-btn:hover {
-        color: #fff;
-      }
-      .abdm-media-list {
-        background: linear-gradient(to bottom right, #2E3038, #171820);
-        border: rgba(255,255,255,0.25) solid 1px;
-        border-radius: 16px;
-        overflow: auto;
-        color: #ccc;
-        font-size: 12px;
-        box-shadow: rgba(0,0,0,0.15) 0px 4px 10px;
-        margin-top: 4px;
-        display: none; /* start hidden */
-        max-height: 50vh; /* scroll if too long */
-      }
-      .abdm-media-item {
-        padding: 8px 12px;
-        border-bottom: rgba(255,255,255,0.1) solid 1px;
-        cursor: pointer;
-        display: flex;
-        flex-direction: column;
-        align-items: start;
-        min-width: 160px;
-      }
-      .abdm-media-item:last-child {
+      .kmdm-item:last-child {
         border-bottom: none;
       }
-      .abdm-media-item:hover {
-        background: rgba(255,255,255,0.08);
+      .kmdm-item:hover {
+        background: var(--kmdm-hover);
       }
-      .abdm-item-title {
+      .kmdm-item-main {
+        flex: 1;
+        min-width: 0;
+      }
+      .kmdm-item-title {
         font-weight: 500;
-        color: #fff;
+        color: var(--kmdm-text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-bottom: 3px;
       }
-      .abdm-item-details {
+      .kmdm-item-meta {
+        font-size: 11px;
+        color: var(--kmdm-muted);
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .kmdm-badge {
         font-size: 10px;
-        opacity: 0.7;
+        font-weight: 700;
+        text-transform: uppercase;
+        padding: 1px 6px;
+        border-radius: 5px;
+        background: var(--kmdm-accent-soft);
+        color: var(--kmdm-accent);
       }
-    `
-    wrapper.appendChild(styleEl)
+      .kmdm-dl-icon {
+        width: 24px;
+        height: 24px;
+        border-radius: 8px;
+        background: var(--kmdm-accent-soft);
+        color: var(--kmdm-accent);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+    `;
+    root.appendChild(styleEl);
 
-    // Create HTML content without inline style
-    const contentHTML = `
-    <div class="abdm-media-header">
-      <div class="appIcon">
-        <svg width="100%" height="100%" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <clipPath id="kmdm_med_clip"><rect x="16" y="16" width="480" height="480" rx="112" ry="112"/></clipPath>
-            <linearGradient id="kmdm_med_bg" x1="12%" y1="8%" x2="88%" y2="94%">
-              <stop offset="0%" stop-color="#141C32"/><stop offset="48%" stop-color="#0A0F1E"/><stop offset="100%" stop-color="#050710"/>
-            </linearGradient>
-            <linearGradient id="kmdm_med_rim" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#5CFCE5" stop-opacity="0.42"/><stop offset="35%" stop-color="#3B82F6" stop-opacity="0.18"/><stop offset="75%" stop-color="#8B5CF6" stop-opacity="0.22"/><stop offset="100%" stop-color="#E879F9" stop-opacity="0.34"/>
-            </linearGradient>
-            <linearGradient id="kmdm_med_stem" x1="158" y1="100" x2="158" y2="390" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#64FFDA"/><stop offset="46%" stop-color="#00C8FF"/><stop offset="100%" stop-color="#2557FF"/>
-            </linearGradient>
-            <linearGradient id="kmdm_med_top" x1="376" y1="104" x2="196" y2="266" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#72FFE3"/><stop offset="48%" stop-color="#00D2FF"/><stop offset="100%" stop-color="#1E6BFF"/>
-            </linearGradient>
-            <linearGradient id="kmdm_med_bot" x1="214" y1="234" x2="380" y2="388" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#3B82F6"/><stop offset="52%" stop-color="#7C3AED"/><stop offset="100%" stop-color="#E040FB"/>
-            </linearGradient>
-          </defs>
-          <rect x="16" y="16" width="480" height="480" rx="112" ry="112" fill="url(#kmdm_med_bg)"/>
-          <g clip-path="url(#kmdm_med_clip)">
-            <path d="M 128 128 C 128 119, 132 112, 139 107 L 154 98 C 160 94, 168 94, 174 96 L 182 99 C 186 101, 188 106, 188 112 L 188 376 C 188 384, 182 390, 174 390 L 142 390 C 134 390, 128 384, 128 376 Z" fill="url(#kmdm_med_stem)"/>
-            <path d="M 158 144 L 158 332" stroke="#A5FFF0" stroke-width="8" stroke-linecap="round" opacity="0.88"/>
-            <path d="M 145 318 L 158 336 L 171 318" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M 228 242 L 268 214 L 380 368 C 386 376, 381 390, 370 390 L 316 390 C 309 390, 303 386, 299 380 L 218 266 C 213 259, 219 248, 228 242 Z" fill="url(#kmdm_med_bot)"/>
-            <path d="M 314 98 L 368 98 C 379 98, 384 111, 376 119 L 238 262 C 228 272, 210 272, 202 260 C 197 253, 198 242, 205 234 L 301 106 C 304 101, 309 98, 314 98 Z" fill="url(#kmdm_med_top)"/>
-            <path d="M 212 234 L 222 248 L 212 262 L 202 248 Z" fill="#FFFFFF" opacity="0.92"/>
-            <rect x="128" y="418" width="256" height="10" rx="5" fill="url(#kmdm_med_top)"/>
-          </g>
-          <rect x="17.25" y="17.25" width="477.5" height="477.5" rx="110.75" ry="110.75" fill="none" stroke="url(#kmdm_med_rim)" stroke-width="3"/>
-        </svg>
+    const shell = document.createElement("div");
+    shell.className = "kmdm-shell";
+    shell.innerHTML = `
+      <div class="kmdm-pill">
+        <div class="kmdm-drag" title="Drag">
+          <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+            <circle cx="2.5" cy="2.5" r="1.3"/><circle cx="7.5" cy="2.5" r="1.3"/>
+            <circle cx="2.5" cy="7" r="1.3"/><circle cx="7.5" cy="7" r="1.3"/>
+            <circle cx="2.5" cy="11.5" r="1.3"/><circle cx="7.5" cy="11.5" r="1.3"/>
+          </svg>
+        </div>
+        <div class="kmdm-logo">
+          <svg width="18" height="18" viewBox="0 0 32 32" fill="none">
+            <rect width="32" height="32" rx="8" fill="#10B981"/>
+            <path d="M10 8V24M10 16L21 8M14 16L22 24" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="kmdm-title"></span>
+        <span class="kmdm-count">0</span>
+        <button type="button" class="kmdm-close" aria-label="Close">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+            <path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </button>
       </div>
-      <div class="title-wrapper">
-        <span class="abdm-media-title">${downloadMediaTitle}</span>
-        (<span class="count-text">0</span>)
+      <div class="kmdm-panel">
+        <div class="kmdm-panel-bar">
+          <span class="kmdm-panel-summary"></span>
+          <button type="button" class="kmdm-download-all-btn"></button>
+        </div>
+        <div class="kmdm-list"></div>
       </div>
-      <div class="abdm-media-close-btn">
-        <svg width="100%" height="100%" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path fill-rule="evenodd" clip-rule="evenodd" d="M5.29289 5.29289C5.68342 4.90237 6.31658 4.90237 6.70711 5.29289L12 10.5858L17.2929 5.29289C17.6834 4.90237 18.3166 4.90237 18.7071 5.29289C19.0976 5.68342 19.0976 6.31658 18.7071 6.70711L13.4142 12L18.7071 17.2929C19.0976 17.6834 19.0976 18.3166 18.7071 18.7071C18.3166 19.0976 17.6834 19.0976 17.2929 18.7071L12 13.4142L6.70711 18.7071C6.31658 19.0976 5.68342 19.0976 5.29289 18.7071C4.90237 18.3166 4.90237 17.6834 5.29289 17.2929L10.5858 12L5.29289 6.70711C4.90237 6.31658 4.90237 5.68342 5.29289 5.29289Z" fill="currentColor"/>
-        </svg>
-      </div>
-    </div>
-    <div class="abdm-media-list"></div>
-    `
-    
-    const contentContainer = document.createElement("div")
-    contentContainer.innerHTML = contentHTML
-    while (contentContainer.firstChild) {
-        wrapper.appendChild(contentContainer.firstChild)
-    }
+    `;
 
-    const header = wrapper.querySelector<HTMLDivElement>(".abdm-media-header")!
-    const listContainer = wrapper.querySelector<HTMLDivElement>(".abdm-media-list")!
+    root.appendChild(shell);
 
-    header.addEventListener("click", (e) => {
-        if ((e.target as HTMLElement).classList.contains("abdm-media-close-btn")) return
-        listVisible = !listVisible
-        listContainer.style.display = listVisible ? "block" : "none"
-    })
+    const pill = shell.querySelector<HTMLDivElement>(".kmdm-pill")!;
+    const closeBtn = shell.querySelector<HTMLButtonElement>(".kmdm-close")!;
+    const dragHandle = shell.querySelector<HTMLDivElement>(".kmdm-drag")!;
+    const panel = shell.querySelector<HTMLDivElement>(".kmdm-panel")!;
+    const dlAllBtn = shell.querySelector<HTMLButtonElement>(".kmdm-download-all-btn")!;
 
-    wrapper.querySelector<HTMLSpanElement>(".abdm-media-close-btn")!.onclick = () => {
-        dismissed = true
-        wrapper.remove()
-        popupEl = null
-    }
+    pill.addEventListener("click", (e) => {
+        const target = e.target as HTMLElement;
+        if (target.closest(".kmdm-close") || target.closest(".kmdm-drag")) return;
+        listVisible = !listVisible;
+        panel.classList.toggle("open", listVisible);
+    });
 
-    document.body.appendChild(wrapper)
-    popupEl = wrapper
-    return wrapper
+    closeBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        dismissed = true;
+        removePopupDom();
+    });
+
+    dlAllBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (lastItems.length > 0) {
+            onDownloadAll?.(lastItems);
+        }
+    });
+
+    // 支持拖拽浮动条到页面任意位置
+    dragHandle.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!hostEl) return;
+        isDragging = true;
+        const rect = hostEl.getBoundingClientRect();
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const origLeft = rect.left;
+        const origTop = rect.top;
+
+        hostEl.style.right = "auto";
+        hostEl.style.left = `${origLeft}px`;
+        hostEl.style.top = `${origTop}px`;
+
+        const onMove = (moveEvent: MouseEvent) => {
+            const nextLeft = Math.min(
+                Math.max(4, origLeft + (moveEvent.clientX - startX)),
+                Math.max(4, window.innerWidth - (hostEl?.offsetWidth ?? 160) - 4),
+            );
+            const nextTop = Math.min(
+                Math.max(4, origTop + (moveEvent.clientY - startY)),
+                Math.max(4, window.innerHeight - 44),
+            );
+            dragPinnedPos = {left: nextLeft, top: nextTop};
+            if (hostEl) {
+                hostEl.style.left = `${nextLeft}px`;
+                hostEl.style.top = `${nextTop}px`;
+            }
+        };
+        const onUp = () => {
+            isDragging = false;
+            window.removeEventListener("mousemove", onMove, true);
+            window.removeEventListener("mouseup", onUp, true);
+        };
+        window.addEventListener("mousemove", onMove, true);
+        window.addEventListener("mouseup", onUp, true);
+    });
+
+    (document.body || document.documentElement).appendChild(host);
+    hostEl = host;
+    shadowRoot = root;
+    applyThemeAndStyleClasses();
+    return root;
 }
 
-function getBiggestMediaPlayer() {
+function getBiggestMediaPlayer(): HTMLMediaElement | null {
     return Array.from(document.querySelectorAll<HTMLMediaElement>("video, audio"))
-        .filter(el => el instanceof HTMLVideoElement || el instanceof HTMLAudioElement)
-        .sort((a, b) => {
-            const areaA = a.clientWidth * a.clientHeight
-            const areaB = b.clientWidth * b.clientHeight
-            return areaB - areaA
-        })[0] || null
+        .filter((el) => {
+            const rect = el.getBoundingClientRect();
+            return rect.width >= 80 && rect.height >= 40;
+        })
+        .sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight))[0] ?? null;
 }
 
-/**
- * Set the click listener for media items
- */
+function repositionNearMediaPlayer() {
+    if (!hostEl || dragPinnedPos) return;
+    const media = getBiggestMediaPlayer();
+    if (media !== trackedPlayer) {
+        playerObserver?.disconnect();
+        trackedPlayer = media;
+        if (media && typeof ResizeObserver !== "undefined") {
+            playerObserver = new ResizeObserver(() => schedulePositionUpdate());
+            playerObserver.observe(media);
+        }
+    }
+    if (media) {
+        const rect = media.getBoundingClientRect();
+        // 吸附到播放器右上角内侧（确保在视口范围内）
+        hostEl.style.position = "fixed";
+        const pillWidth = Math.max(hostEl.offsetWidth, 44);
+        const targetLeft = Math.min(
+            Math.max(8, rect.right - pillWidth - 10),
+            Math.max(8, window.innerWidth - pillWidth - 8),
+        );
+        const targetTop = Math.min(
+            Math.max(8, rect.top + 10),
+            Math.max(8, window.innerHeight - 48),
+        );
+        hostEl.style.right = "auto";
+        hostEl.style.left = `${targetLeft}px`;
+        hostEl.style.top = `${targetTop}px`;
+    } else {
+        hostEl.style.position = "fixed";
+        hostEl.style.left = "auto";
+        hostEl.style.top = "14px";
+        hostEl.style.right = "14px";
+    }
+}
+
 export function setItemClickListener(callback: (item: DownloadableMedia) => void) {
-    onItemClick = callback
+    onItemClick = callback;
 }
 
-/**
- * Update the popup with a list of media items
- */
+export function setDownloadAllListener(callback: (items: DownloadableMedia[]) => void) {
+    onDownloadAll = callback;
+}
+
 export function updatePopup(items: DownloadableMedia[]) {
-    if (dismissed) return
+    lastItems = items ?? [];
+    if (dismissed || !isFloatingBarPermittedByConfig()) {
+        removePopupDom();
+        return;
+    }
 
     if (!items || items.length === 0) {
-        popupEl?.remove()
-        popupEl = null
-        return
+        removePopupDom();
+        return;
     }
 
-    const popup = createPopup()
-    refreshPopupTitle()
+    const root = createPopup();
+    applyThemeAndStyleClasses();
 
-    const countEl = popup.querySelector<HTMLSpanElement>(".count-text")!
-    countEl.textContent = String(items.length)
+    const countEl = root.querySelector<HTMLSpanElement>(".kmdm-count")!;
+    countEl.textContent = String(items.length);
 
-    const listContainer = popup.querySelector<HTMLDivElement>(".abdm-media-list")!
-    listContainer.innerHTML = ""
+    const summaryEl = root.querySelector<HTMLSpanElement>(".kmdm-panel-summary")!;
+    summaryEl.textContent = `${t("download_media_title")} (${items.length})`;
+
+    const dlAllBtn = root.querySelector<HTMLButtonElement>(".kmdm-download-all-btn")!;
+    dlAllBtn.style.display = items.length > 1 ? "inline-flex" : "none";
+
+    const listEl = root.querySelector<HTMLDivElement>(".kmdm-list")!;
+    listEl.textContent = "";
 
     for (const item of items) {
-        const el = document.createElement("div")
-        el.className = "abdm-media-item"
+        const row = document.createElement("div");
+        row.className = "kmdm-item";
 
-        const title = item.displayName ?? t("media_popup_unnamed_media")
-        const details = [
-            item.duration,
-            item.size,
+        const main = document.createElement("div");
+        main.className = "kmdm-item-main";
+
+        const titleEl = document.createElement("div");
+        titleEl.className = "kmdm-item-title";
+        titleEl.textContent = item.displayName ?? t("media_popup_unnamed_media");
+        titleEl.title = item.suggestedFullName ?? item.uri;
+
+        const metaEl = document.createElement("div");
+        metaEl.className = "kmdm-item-meta";
+
+        const tagLabel = item.sourceTag === "hls"
+            ? (item.isAes128 ? "HLS·AES" : "HLS")
+            : (item.sourceTag === "dash" ? "DASH" : (item.extension?.toUpperCase() || "MEDIA"));
+        const badge = document.createElement("span");
+        badge.className = "kmdm-badge";
+        badge.textContent = tagLabel;
+        metaEl.appendChild(badge);
+
+        const detailsText = [
             item.resolution,
+            item.size,
+            item.duration,
             item.bandwidth,
-            item.extension,
-        ].filter(Boolean).join(" · ")
-
-        el.innerHTML = `
-          <div class="abdm-item-title">${title}</div>
-          <div class="abdm-item-details">${details}</div>
-        `
-
-        el.onclick = () => {
-            onItemClick?.(item)
+            item.extension?.toUpperCase(),
+        ].filter(Boolean).join(" · ");
+        if (detailsText) {
+            const detailSpan = document.createElement("span");
+            detailSpan.textContent = detailsText;
+            metaEl.appendChild(detailSpan);
         }
 
-        listContainer.appendChild(el)
+        main.appendChild(titleEl);
+        main.appendChild(metaEl);
+
+        const dlIcon = document.createElement("div");
+        dlIcon.className = "kmdm-dl-icon";
+        dlIcon.innerHTML = `
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <path d="M12 4V15M12 15L7 10M12 15L17 10M5 19H19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        `;
+
+        row.appendChild(main);
+        row.appendChild(dlIcon);
+        row.addEventListener("click", () => {
+            onItemClick?.(item);
+        });
+        listEl.appendChild(row);
     }
 
-    // Position near video/audio or fallback top-left
-    const media = getBiggestMediaPlayer()
-    if (media) {
-        const rect = media.getBoundingClientRect()
-        popup.style.position = "absolute" // near media
-        popup.style.top = `${Math.max(rect.top - popup.offsetHeight - 2 + window.scrollY, 2)}px`
-        popup.style.left = `${rect.left + window.scrollX}px`
-    } else {
-        popup.style.position = "fixed"
-        popup.style.top = "8px"
-        popup.style.left = "8px"
-    }
+    const panel = root.querySelector<HTMLDivElement>(".kmdm-panel")!;
+    panel.classList.toggle("open", listVisible);
+    repositionNearMediaPlayer();
 }
 
-/**
- * Toggle the visibility of the list manually
- */
-export function toggleList(
-    visible?: boolean,
-) {
-    if (!popupEl) return
-    const listContainer = popupEl.querySelector<HTMLDivElement>(".abdm-media-list");
-    if (!listContainer) return
-    switch (visible) {
-        case undefined:
-            listVisible = !listVisible
-            break
-        default:
-            listVisible = visible
-    }
-    listContainer.style.display = listVisible ? "block" : "none"
+export function toggleList(visible?: boolean) {
+    if (!shadowRoot) return;
+    const panel = shadowRoot.querySelector<HTMLDivElement>(".kmdm-panel");
+    if (!panel) return;
+    listVisible = visible === undefined ? !listVisible : visible;
+    panel.classList.toggle("open", listVisible);
 }

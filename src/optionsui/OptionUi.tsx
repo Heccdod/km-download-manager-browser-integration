@@ -1,26 +1,20 @@
-import React, {ReactNode, useEffect, useMemo, useState} from "react";
+import React, {ReactNode, useEffect, useState} from "react";
 import "~/assets/css/styles.css"
 import {EventAwareViewModel, useViewModel} from "~/base/BaseViewModel";
 import {makeObservable, observable} from "mobx";
 import {observer} from "mobx-react-lite"
 import {run} from "~/utils/ScopeFunctions";
 import * as Configs from "~/configs/Config";
-import {Config, configKeys, getDefaultConfig} from "~/configs/Config";
+import {Config} from "~/configs/Config";
 import {constraintIn} from "~/utils/NumberUtils";
 import {AppIcon, SettingsIcon} from "~/components/ReactIcons";
 import {sendMessage} from "webext-bridge/options"
-import {arrayEquals} from "~/utils/ArrayUtils";
-import browser from "webextension-polyfill";
 import classNames from "classnames";
-import {isBlank} from "~/utils/StringUtils";
-import AutoGrowingTextarea from "~/optionsui/AutoGrowingTextarea";
 import {DefinedCommands} from "~/message/Commands";
-import {Nullable, WithSetters} from "~/utils/Types";
+import {Nullable} from "~/utils/Types";
 import {defineExtensionEntry} from "~/utils/DefineExtensionEntry";
 import {createRoot} from "react-dom/client";
 import OptionUiEntryType from "~/utils/EntryPointTypes/OptionUi/OptionUiEntryType";
-import {isModifierKey, normalizeShortcut, parseShortcut} from "~/utils/Shortcut";
-import {isMac} from "~/utils/platform/Platform";
 import {getHtmlLang, getLanguageOptionLabel, LANGUAGE_OPTIONS, resolveLocale, t} from "~/i18n/I18n";
 import {SyncActionResult} from "~/interfaces/SyncConfig";
 
@@ -37,448 +31,311 @@ class PortTestResult extends ToolsViewModelEvent {
     }
 }
 
-type ConfigsWithSomeSetters = Omit<WithSetters<Configs.Config>,
-    | "setAllowPassDownloadIfAppNotRespond"
-    | "setCloseNewTabIfItWasCaptured"
-    | "setBypassShortcut"
-    | "setSyncedThemeMode"
-    | "setSyncRevision"
-    | "setLastSyncedAt"
->
-
-class ToolsViewModel extends EventAwareViewModel<ToolsViewModelEvent> implements ConfigsWithSomeSetters {
-
+class ToolsViewModel extends EventAwareViewModel<ToolsViewModelEvent> {
     constructor(initialStates: Configs.Config) {
         super();
-        makeObservable(this)
-        configKeys.forEach((k) => {
-            this.setConfigItem(k, initialStates[k])
-        })
+        makeObservable(this);
+        this.applyConfig(initialStates);
     }
 
-    readonly defaultConfig = getDefaultConfig();
-
-    private setConfigItem<K extends keyof Config>(key: K, value: Config[K]) {
-        (this as Config)[key] = value
+    private applyConfig(config: Config) {
+        this.language = config.language;
+        this.syncWithLocalApp = config.syncWithLocalApp;
+        this.syncLanguageFromApp = config.syncLanguageFromApp;
+        this.syncThemeFromApp = config.syncThemeFromApp;
+        this.syncedThemeMode = config.syncedThemeMode;
+        this.syncRevision = config.syncRevision;
+        this.lastSyncedAt = config.lastSyncedAt;
+        this.port = config.port;
+        this.apiKey = config.apiKey;
+        this.allowPassDownloadIfAppNotRespond = config.allowPassDownloadIfAppNotRespond;
     }
 
     protected setUp() {
         Configs.getOnChanged().subscribe((config) => {
-            configKeys.forEach((k) => {
-                this.setConfigItem(k, config[k])
-            })
-        })
-        this.testNativeMessaging()
+            this.applyConfig(config);
+        });
+        this.testNativeMessaging();
         if (this.syncWithLocalApp) {
-            void this.syncWithAppNow(true)
+            void this.syncWithAppNow(true);
         }
     }
 
     @observable
-    language!: Configs.LanguageOption
+    language!: Configs.LanguageOption;
+    @observable
+    syncWithLocalApp!: boolean;
+    @observable
+    syncLanguageFromApp!: boolean;
+    @observable
+    syncThemeFromApp!: boolean;
+    @observable
+    syncedThemeMode!: "dark" | "light";
+    @observable
+    syncRevision!: number;
+    @observable
+    lastSyncedAt!: number;
+    @observable
+    port!: number;
+    @observable
+    apiKey!: string;
+    @observable
+    allowPassDownloadIfAppNotRespond!: boolean;
 
     @observable
-    syncWithLocalApp!: boolean
-
+    isSyncing: boolean = false;
     @observable
-    syncLanguageFromApp!: boolean
-
+    syncErrorMessage: string | null = null;
     @observable
-    syncThemeFromApp!: boolean
-
+    desktopAppVersion: string | null = null;
     @observable
-    syncedThemeMode!: "dark" | "light"
-
-    @observable
-    syncRevision!: number
-
-    @observable
-    lastSyncedAt!: number
-
-    @observable
-    isSyncing: boolean = false
-
-    @observable
-    syncErrorMessage: string | null = null
-
-    @observable
-    desktopAppVersion: string | null = null
-
-    @observable
-    popupEnabled!: boolean
-
-    @observable
-    contextMenuEnabled!: boolean
-
-    @observable
-    autoCaptureLinks!: boolean
-
-    @observable
-    silentAddDownload!: boolean
-    @observable
-    silentStartDownload!: boolean
-
-    @observable
-    port!: number
-
-    @observable
-    apiKey!: string
-
-    @observable
-    sendHeaders!: boolean
-
-    @observable
-    registeredFileTypes!: string[]
-
-    @observable
-    blacklistedUrls!: string[]
-
-    @observable
-    allowPassDownloadIfAppNotRespond!: boolean
-
-    @observable
-    closeNewTabIfItWasCaptured!: boolean
-
-    @observable
-    captureFileSizeMinimumKb!: number
-
-    @observable
-    bypassShortcut!: string
+    nativeMessagingAvailable: boolean | null = null;
 
     setLanguage(value: Configs.LanguageOption) {
-        Configs.setConfigItem("language", value)
+        void Configs.setConfigItem("language", value);
     }
 
     setSyncWithLocalApp(value: boolean) {
-        Configs.setConfigItem("syncWithLocalApp", value)
+        void Configs.setConfigItem("syncWithLocalApp", value);
     }
 
     setSyncLanguageFromApp(value: boolean) {
-        Configs.setConfigItem("syncLanguageFromApp", value)
+        void Configs.setConfigItem("syncLanguageFromApp", value);
     }
 
     setSyncThemeFromApp(value: boolean) {
-        Configs.setConfigItem("syncThemeFromApp", value)
+        void Configs.setConfigItem("syncThemeFromApp", value);
+    }
+
+    setPort(value: number) {
+        void Configs.setConfigItem("port", value);
+    }
+
+    setApiKey(value: string) {
+        void Configs.setConfigItem("apiKey", value);
+    }
+
+    setAllowPassDownloadIfAppNotRespond(value: boolean) {
+        void Configs.setConfigItem("allowPassDownloadIfAppNotRespond", value);
     }
 
     async syncWithAppNow(silent: boolean = false) {
-        if (this.isSyncing) return
-        this.isSyncing = true
+        if (this.isSyncing) return;
+        this.isSyncing = true;
         if (!silent) {
-            this.syncErrorMessage = null
+            this.syncErrorMessage = null;
         }
         try {
             const result = await sendMessage(
                 DefinedCommands.SYNC_WITH_APP,
                 null,
                 "background"
-            ) as unknown as SyncActionResult
+            ) as unknown as SyncActionResult;
             if (result && result.success) {
-                this.syncErrorMessage = null
+                this.syncErrorMessage = null;
                 if (result.desktopAppVersion) {
-                    this.desktopAppVersion = result.desktopAppVersion
+                    this.desktopAppVersion = result.desktopAppVersion;
                 }
             } else if (!silent) {
-                this.syncErrorMessage = t("config_app_sync_error", undefined, this.language)
+                this.syncErrorMessage = t("config_app_sync_error", undefined, this.language);
             }
-        } catch (e) {
+        } catch {
             if (!silent) {
-                this.syncErrorMessage = t("config_app_sync_error", undefined, this.language)
+                this.syncErrorMessage = t("config_app_sync_error", undefined, this.language);
             }
         } finally {
-            this.isSyncing = false
+            this.isSyncing = false;
         }
     }
 
-    setAutoCaptureLinks(value: boolean) {
-        Configs.setConfigItem("autoCaptureLinks", value)
-    }
-
-    setRegisteredFileTypes(types: string[]) {
-        Configs.setConfigItem("registeredFileTypes", [...new Set(types)])
-    }
-
-    setBlacklistedUrls(blacklistedUrls: string[]) {
-        Configs.setConfigItem("blacklistedUrls", [...new Set(blacklistedUrls)])
-    }
-
-    setCaptureFileSizeMinimumKb(value: number) {
-        Configs.setConfigItem("captureFileSizeMinimumKb", value)
-    }
-
-    setShortCut(value: string) {
-        Configs.setConfigItem("bypassShortcut", value)
-    }
-
-    setPopupEnabled(value: boolean) {
-        Configs.setConfigItem("popupEnabled", value)
-    }
-
-    setContextMenuEnabled(value: boolean) {
-        Configs.setConfigItem("contextMenuEnabled", value)
-    }
-
-    setSilentAddDownload(value: boolean) {
-        Configs.setConfigItem("silentAddDownload", value)
-    }
-
-    setSilentStartDownload(value: boolean) {
-        Configs.setConfigItem("silentStartDownload", value)
-    }
-
-    setPort(value: number) {
-        Configs.setConfigItem("port", value)
-    }
-
-    setApiKey(value: string) {
-        Configs.setConfigItem("apiKey", value)
-    }
-
-    setSendHeaders(value: boolean) {
-        Configs.setConfigItem("sendHeaders", value)
-    }
-
-    @observable
-    nativeMessagingAvailable: boolean | null = null
-
     testNativeMessaging() {
         run(async () => {
-            const result = await sendMessage(DefinedCommands.TEST_NATIVE_MESSAGING, undefined, "background")
+            const result = await sendMessage(DefinedCommands.TEST_NATIVE_MESSAGING, undefined, "background");
             if (typeof result === "boolean") {
-                this.nativeMessagingAvailable = result
-            } else {
-                console.log("there is no valid result for ping")
+                this.nativeMessagingAvailable = result;
             }
-        })
+        });
     }
 
     testHttpPort() {
         run(async () => {
-            const port = this.port
-            const result = await sendMessage(DefinedCommands.TEST_HTTP_PORT, port, "background")
+            const port = this.port;
+            const result = await sendMessage(DefinedCommands.TEST_HTTP_PORT, port, "background");
             if (typeof result === "boolean") {
-                this.onEvent(new PortTestResult(
-                    port, result
-                ))
-            } else {
-                console.log("there is no valid result for ping")
+                this.onEvent(new PortTestResult(port, result));
             }
-        })
+        });
     }
-
 }
 
+const App: React.FC<{vm: ToolsViewModel}> = observer((props) => {
+    const vm = useViewModel(() => props.vm);
+    const language = vm.language;
+    const activeTheme = vm.syncWithLocalApp && vm.syncThemeFromApp ? vm.syncedThemeMode : "dark";
 
-const App: React.FC<{
-    vm: ToolsViewModel
-}> = observer((props) => {
-    const vm = useViewModel(() => props.vm)
-    const language = vm.language
-    const activeTheme = vm.syncWithLocalApp && vm.syncThemeFromApp ? vm.syncedThemeMode : "dark"
     useEffect(() => {
-        document.title = t("option_ui_title", undefined, language)
-        document.documentElement.lang = getHtmlLang(resolveLocale(language))
-        document.documentElement.setAttribute("data-theme", activeTheme)
-    }, [language, activeTheme])
+        document.title = t("option_ui_title", undefined, language);
+        document.documentElement.lang = getHtmlLang(resolveLocale(language));
+        document.documentElement.setAttribute("data-theme", activeTheme);
+    }, [language, activeTheme]);
+
     useEffect(() => {
         const listener = (event: ToolsViewModelEvent) => {
             if (event instanceof PortTestResult) {
-                let str = ""
-                if (event.isSuccess) {
-                    str += t(
-                        "config_port_connection_success",
-                        [`${event.port}`],
-                        vm.language
-                    )
-                } else {
-                    str += t(
-                        "config_port_connection_fail",
-                        [`${event.port}`],
-                        vm.language
-                    )
-                    if (event.message) {
-                        str += `\n${event.message}`
-                    }
-                }
-                alert(str)
+                const msg = event.isSuccess
+                    ? t("config_port_connection_success", [`${event.port}`], vm.language)
+                    : t("config_port_connection_fail", [`${event.port}`], vm.language)
+                        + (event.message ? `\n${event.message}` : "");
+                alert(msg);
             }
-        }
-        vm.addEventListener(listener)
-        return () => vm.removeEventListener(listener)
-    });
-    return <div data-theme={activeTheme} className="w-96 m-auto pb-6">
-        <Header language={language}/>
-        <SettingsSection vm={vm}/>
-    </div>
-})
+        };
+        vm.addEventListener(listener);
+        return () => vm.removeEventListener(listener);
+    }, [vm]);
 
-function Header(
-    props: {
-        language: Configs.LanguageOption
-    }
-) {
-    return <div className="p-4 flex flex-col justify-center items-center space-y-4">
-        <AppIcon className="w-16 h-16"/>
-        <span>{t("option_ui_title", undefined, props.language)}</span>
-    </div>
+    return (
+        <div data-theme={activeTheme} className="w-[460px] max-w-full m-auto pb-8 px-3">
+            <Header language={language}/>
+            <SettingsSection vm={vm}/>
+        </div>
+    );
+});
+
+function Header(props: {language: Configs.LanguageOption}) {
+    return (
+        <div className="p-5 flex flex-col justify-center items-center space-y-3">
+            <AppIcon className="w-16 h-16"/>
+            <span className="text-base font-semibold">{t("option_ui_title", undefined, props.language)}</span>
+        </div>
+    );
 }
 
-const SettingsSection: React.FC<{ vm: ToolsViewModel }> = observer((props) => {
-    const vm = props.vm
-    const language = vm.language
-    return <div className="bg-base-200">
-        <div className="p-4 flex flex-row flex-nowrap items-center space-x-4">
-            <SettingsIcon className="w-8 h-8"/>
-            <span>{t("settings", undefined, language)}</span>
-        </div>
+const SettingsSection: React.FC<{vm: ToolsViewModel}> = observer(({vm}) => {
+    const language = vm.language;
+    return (
+        <div className="bg-base-200 rounded-2xl shadow border border-base-content/10 overflow-hidden">
+            <div className="px-5 py-4 border-b border-base-content/10 flex items-center space-x-3">
+                <SettingsIcon className="w-6 h-6 text-primary"/>
+                <span className="font-semibold">{t("options_connection_title", undefined, language)}</span>
+            </div>
 
-        <div className="p-4 bg-base-200 shadow">
-            <LanguageSection
-                language={language}
-                setLanguage={(v) => vm.setLanguage(v)}
-            />
-            <Divider/>
-            <AppSyncSection
-                language={language}
-                syncWithLocalApp={vm.syncWithLocalApp}
-                setSyncWithLocalApp={(v) => vm.setSyncWithLocalApp(v)}
-                syncLanguageFromApp={vm.syncLanguageFromApp}
-                setSyncLanguageFromApp={(v) => vm.setSyncLanguageFromApp(v)}
-                syncThemeFromApp={vm.syncThemeFromApp}
-                setSyncThemeFromApp={(v) => vm.setSyncThemeFromApp(v)}
-                lastSyncedAt={vm.lastSyncedAt}
-                desktopAppVersion={vm.desktopAppVersion}
-                isSyncing={vm.isSyncing}
-                syncErrorMessage={vm.syncErrorMessage}
-                onSyncNow={() => vm.syncWithAppNow(false)}
-            />
-            <Divider/>
-            <AutoCaptureSection
-                value={vm.autoCaptureLinks}
-                toggle={(v) => vm.setAutoCaptureLinks(v)}
-                fileTypes={vm.registeredFileTypes}
-                defaultFileTypes={vm.defaultConfig.registeredFileTypes}
-                blacklistedUrls={vm.blacklistedUrls}
-                defaultBlacklistedUrls={vm.defaultConfig.blacklistedUrls}
-                setFileTypes={types => vm.setRegisteredFileTypes(types)}
-                setBlacklistedUrls={urls => vm.setBlacklistedUrls(urls)}
-                captureFileSizeMinimumKb={vm.captureFileSizeMinimumKb}
-                setCaptureFileSizeMinimumKb={(v) => vm.setCaptureFileSizeMinimumKb(v)}
-                bypassShortcut={vm.bypassShortcut}
-                defaultBypassShortcut={vm.defaultConfig.bypassShortcut}
-                setBypassShortcut={(v) => vm.setShortCut(v)}
-            />
-            <Divider/>
-            <ShowPopupSection value={vm.popupEnabled} toggle={(v) => vm.setPopupEnabled(v)}/>
-            <Divider/>
-            <ContextMenuEnabledSection value={vm.contextMenuEnabled} toggle={(v) => vm.setContextMenuEnabled(v)}/>
-            <Divider/>
-            <SilentDownloadSection
-                silentAddEnabled={vm.silentAddDownload}
-                setSilentAddEnabled={(v) => vm.setSilentAddDownload(v)}
-                silentStartEnabled={vm.silentStartDownload}
-                setSilentStartEnabled={(v) => vm.setSilentStartDownload(v)}
-            />
-            <Divider/>
-            <NativeMessagingSection
-                isNativeMessagingAvailable={vm.nativeMessagingAvailable}
-            />
-            <Divider/>
-            <HttpApiSection
-                port={vm.port}
-                setPort={(p) => vm.setPort(p)}
-                apiKey={vm.apiKey}
-                setApiKey={(p) => vm.setApiKey(p)}
-                onRequestTestPort={() => vm.testHttpPort()}
-            />
-            <Divider/>
-            <SendCookiesSection enabled={vm.sendHeaders} toggle={(v) => vm.setSendHeaders(v)}/>
+            <div className="p-5 space-y-4">
+                <div className="alert bg-primary/10 border border-primary/25 text-xs leading-relaxed">
+                    <span>{t("options_moved_to_desktop_notice", undefined, language)}</span>
+                </div>
+
+                <LanguageSection
+                    language={language}
+                    setLanguage={(v) => vm.setLanguage(v)}
+                />
+                <Divider/>
+                <AppSyncSection
+                    language={language}
+                    syncWithLocalApp={vm.syncWithLocalApp}
+                    setSyncWithLocalApp={(v) => vm.setSyncWithLocalApp(v)}
+                    syncLanguageFromApp={vm.syncLanguageFromApp}
+                    setSyncLanguageFromApp={(v) => vm.setSyncLanguageFromApp(v)}
+                    syncThemeFromApp={vm.syncThemeFromApp}
+                    setSyncThemeFromApp={(v) => vm.setSyncThemeFromApp(v)}
+                    lastSyncedAt={vm.lastSyncedAt}
+                    desktopAppVersion={vm.desktopAppVersion}
+                    isSyncing={vm.isSyncing}
+                    syncErrorMessage={vm.syncErrorMessage}
+                    onSyncNow={() => void vm.syncWithAppNow(false)}
+                />
+                <Divider/>
+                <HttpApiSection
+                    port={vm.port}
+                    setPort={(p) => vm.setPort(p)}
+                    apiKey={vm.apiKey}
+                    setApiKey={(k) => vm.setApiKey(k)}
+                    onRequestTestPort={() => vm.testHttpPort()}
+                />
+                <Divider/>
+                <NativeMessagingSection isNativeMessagingAvailable={vm.nativeMessagingAvailable}/>
+                <Divider/>
+                <OptionItem
+                    title={<div>{t("config_allow_pass_if_not_respond", undefined, language)}</div>}
+                    toggle={
+                        <input
+                            type="checkbox"
+                            checked={vm.allowPassDownloadIfAppNotRespond}
+                            onChange={(e) => vm.setAllowPassDownloadIfAppNotRespond(e.target.checked)}
+                            className="checkbox"
+                        />
+                    }
+                    description={<div>{t("config_allow_pass_if_not_respond_description", undefined, language)}</div>}
+                />
+            </div>
         </div>
-    </div>
-})
+    );
+});
 
 function Divider() {
-    return <div className="w-full bg-base-content/20 h-px my-4"/>
+    return <div className="w-full bg-base-content/15 h-px"/>;
 }
 
-function OptionItem(
-    props: {
-        title: ReactNode,
-        toggle: ReactNode,
-        description: ReactNode,
-        enabled?: boolean,
-        className?: string,
-    }
-) {
-    const enabled = props.enabled ?? true
-    const className = props.className ?? ""
-    return <div className={className}>
-        <div className={
-            classNames(
-                "flex flex-col space-y-4",
-                enabled ? "" : "cursor-not-allowed opacity-50",
-            )
-        }>
-            <div className="flex flex-row items-center">
-                {props.title}
-                <div className="flex-grow"></div>
-                {props.toggle}
-            </div>
-            <div className="opacity-80">
-                {props.description}
+function OptionItem(props: {
+    title: ReactNode;
+    toggle: ReactNode;
+    description: ReactNode;
+    className?: string;
+}) {
+    return (
+        <div className={props.className ?? ""}>
+            <div className="flex flex-col space-y-2">
+                <div className="flex flex-row items-center justify-between gap-3">
+                    <div className="font-medium text-sm">{props.title}</div>
+                    <div className="flex items-center gap-2">{props.toggle}</div>
+                </div>
+                <div className="text-xs opacity-75 leading-relaxed">{props.description}</div>
             </div>
         </div>
-    </div>
+    );
 }
 
-function LanguageSection(
-    props: {
-        language: Configs.LanguageOption,
-        setLanguage: (v: Configs.LanguageOption) => void,
-    }
-) {
-    return <OptionItem
-        title={
-            <div>{t("config_language", undefined, props.language)}</div>
-        }
-        toggle={
-            <select
-                value={props.language}
-                onChange={(event) => props.setLanguage(event.target.value as Configs.LanguageOption)}
-                className="select select-sm select-bordered"
-            >
-                {LANGUAGE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                        {getLanguageOptionLabel(option, props.language)}
-                    </option>
-                ))}
-            </select>
-        }
-        description={
-            <div>{t("config_language_description", undefined, props.language)}</div>
-        }
-    />
+function LanguageSection(props: {
+    language: Configs.LanguageOption;
+    setLanguage: (v: Configs.LanguageOption) => void;
+}) {
+    return (
+        <OptionItem
+            title={<div>{t("config_language", undefined, props.language)}</div>}
+            toggle={
+                <select
+                    value={props.language}
+                    onChange={(event) => props.setLanguage(event.target.value as Configs.LanguageOption)}
+                    className="select select-sm select-bordered"
+                >
+                    {LANGUAGE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                            {getLanguageOptionLabel(option, props.language)}
+                        </option>
+                    ))}
+                </select>
+            }
+            description={<div>{t("config_language_description", undefined, props.language)}</div>}
+        />
+    );
 }
 
-function AppSyncSection(
-    props: {
-        language: Configs.LanguageOption,
-        syncWithLocalApp: boolean,
-        setSyncWithLocalApp: (v: boolean) => void,
-        syncLanguageFromApp: boolean,
-        setSyncLanguageFromApp: (v: boolean) => void,
-        syncThemeFromApp: boolean,
-        setSyncThemeFromApp: (v: boolean) => void,
-        lastSyncedAt: number,
-        desktopAppVersion: string | null,
-        isSyncing: boolean,
-        syncErrorMessage: string | null,
-        onSyncNow: () => void,
-    }
-) {
+function AppSyncSection(props: {
+    language: Configs.LanguageOption;
+    syncWithLocalApp: boolean;
+    setSyncWithLocalApp: (v: boolean) => void;
+    syncLanguageFromApp: boolean;
+    setSyncLanguageFromApp: (v: boolean) => void;
+    syncThemeFromApp: boolean;
+    setSyncThemeFromApp: (v: boolean) => void;
+    lastSyncedAt: number;
+    desktopAppVersion: string | null;
+    isSyncing: boolean;
+    syncErrorMessage: string | null;
+    onSyncNow: () => void;
+}) {
     const formattedTime = props.lastSyncedAt > 0
         ? new Date(props.lastSyncedAt).toLocaleTimeString()
-        : null
+        : null;
     const statusText = props.syncErrorMessage
         ? props.syncErrorMessage
         : formattedTime
@@ -487,537 +344,160 @@ function AppSyncSection(
                 [formattedTime, props.desktopAppVersion || "1.x"],
                 props.language,
             )
-            : t("config_app_sync_never", undefined, props.language)
+            : t("config_app_sync_never", undefined, props.language);
 
-    return <div className="flex flex-col space-y-3">
-        <OptionItem
-            title={<div>{t("config_app_sync", undefined, props.language)}</div>}
-            toggle={
-                <input
-                    checked={props.syncWithLocalApp}
-                    onChange={(event) => props.setSyncWithLocalApp(event.target.checked)}
-                    type="checkbox"
-                    className="checkbox"
-                />
-            }
-            description={<div>{t("config_app_sync_description", undefined, props.language)}</div>}
-        />
-        {props.syncWithLocalApp && (
-            <div className="flex flex-col space-y-3 pl-3 border-l-2 border-base-content/20">
-                <div className="flex flex-row items-center justify-between">
-                    <span className="text-sm">{t("config_app_sync_language", undefined, props.language)}</span>
+    return (
+        <div className="flex flex-col space-y-3">
+            <OptionItem
+                title={<div>{t("config_app_sync", undefined, props.language)}</div>}
+                toggle={
                     <input
-                        checked={props.syncLanguageFromApp}
-                        onChange={(event) => props.setSyncLanguageFromApp(event.target.checked)}
+                        checked={props.syncWithLocalApp}
+                        onChange={(event) => props.setSyncWithLocalApp(event.target.checked)}
                         type="checkbox"
-                        className="checkbox checkbox-sm"
+                        className="checkbox"
                     />
-                </div>
-                <div className="flex flex-row items-center justify-between">
-                    <span className="text-sm">{t("config_app_sync_theme", undefined, props.language)}</span>
-                    <input
-                        checked={props.syncThemeFromApp}
-                        onChange={(event) => props.setSyncThemeFromApp(event.target.checked)}
-                        type="checkbox"
-                        className="checkbox checkbox-sm"
-                    />
-                </div>
-                <div className="flex flex-row items-center justify-between gap-2 pt-1">
-                    <span className={classNames(
-                        "text-xs",
-                        props.syncErrorMessage ? "text-error" : "opacity-75"
-                    )}>
-                        {statusText}
-                    </span>
-                    <button
-                        onClick={props.onSyncNow}
-                        disabled={props.isSyncing}
-                        className="btn btn-xs btn-primary normal-case shrink-0"
-                    >
-                        {props.isSyncing
-                            ? t("config_app_sync_syncing", undefined, props.language)
-                            : t("config_app_sync_now", undefined, props.language)}
-                    </button>
-                </div>
-            </div>
-        )}
-    </div>
-}
-
-function ShowPopupSection(
-    props: {
-        value: boolean,
-        toggle: (v: boolean) => void
-    }
-) {
-    return <OptionItem
-        title={
-            <div>{t("config_show_popups")}</div>
-        }
-        toggle={
-            <input checked={props.value} onChange={event => props.toggle(event.target.checked)} type="checkbox"
-                   className="checkbox"/>
-        }
-        description={
-            <div>{t("config_show_popups_description")}</div>
-        }
-    />
-}
-
-function ContextMenuEnabledSection(
-    props: {
-        value: boolean,
-        toggle: (v: boolean) => void
-    }
-) {
-    return <OptionItem
-        title={
-            <div>{t("config_context_menu")}</div>
-        }
-        toggle={
-            <input checked={props.value} onChange={event => props.toggle(event.target.checked)} type="checkbox"
-                   className="checkbox"/>
-        }
-        description={
-            <div>{t("config_context_menu_description")}</div>
-        }
-    />
-}
-
-function SilentDownloadSection(
-    props: {
-        silentAddEnabled: boolean,
-        silentStartEnabled: boolean,
-        setSilentAddEnabled: (v: boolean) => void,
-        setSilentStartEnabled: (v: boolean) => void,
-    }
-) {
-    return <div>
-        <OptionItem
-            title={
-                <div>{t("config_silent_add_download")}</div>
-            }
-            toggle={
-                <input checked={props.silentAddEnabled}
-                       onChange={event => props.setSilentAddEnabled(event.target.checked)} type="checkbox"
-                       className="checkbox"/>
-            }
-            description={
-                <div>{t("config_silent_add_download_description")}</div>
-            }
-        />
-        <OptionItem
-            className="px-4 pt-4"
-            enabled={props.silentAddEnabled}
-            title={
-                <div>{t("config_silent_start_download")}</div>
-            }
-            toggle={
-                <input
-                    checked={props.silentStartEnabled}
-                    onChange={event => {
-                        if (!props.silentAddEnabled) {
-                            return
-                        }
-                        props.setSilentStartEnabled(event.target.checked)
-                    }}
-                    type="checkbox"
-                    className={classNames(
-                        "checkbox",
-                        !props.silentAddEnabled && "input-disabled"
-                    )}
-                />
-            }
-            description={
-                <div>{t("config_silent_start_download_description")}</div>
-            }
-        />
-    </div>
-}
-
-function AutoCaptureSection(
-    props: {
-        value: boolean,
-        toggle: (v: boolean) => void,
-        fileTypes: string[]
-        setFileTypes: (fileTypes: string[]) => void,
-        defaultFileTypes: string[],
-
-        blacklistedUrls: string[]
-        setBlacklistedUrls: (urls: string[]) => void,
-        defaultBlacklistedUrls: string[],
-        captureFileSizeMinimumKb: number,
-        setCaptureFileSizeMinimumKb: (n: number) => void,
-        bypassShortcut: string,
-        defaultBypassShortcut: string,
-        setBypassShortcut: (s: string) => void,
-    }
-) {
-    const [fileTypesString, setFileTypesString] = useState<string>(() => {
-        return props.fileTypes.join(" ")
-    })
-    const canBeResetTypes = useMemo(() => {
-        return !arrayEquals(props.defaultFileTypes, props.fileTypes)
-    }, [props.fileTypes])
-    useEffect(() => {
-        props.setFileTypes(
-            fileTypesString
-                .split(" ")
-                .filter(l => !isBlank(l))
-        )
-    }, [fileTypesString]);
-    useEffect(() => {
-        setFileTypesString(props.fileTypes.join(" "))
-    }, [canBeResetTypes]);
-
-    const [urlsString, setUrlsString] = useState<string>("")
-    const canBeResetBlacklistedUrls = useMemo(() => {
-        return !arrayEquals(props.defaultBlacklistedUrls, props.blacklistedUrls)
-    }, [props.blacklistedUrls])
-    useEffect(() => {
-        props.setBlacklistedUrls(
-            urlsString
-                .split("\n")
-                .filter(l => !isBlank(l))
-        )
-    }, [urlsString]);
-    useEffect(() => {
-        setUrlsString(props.blacklistedUrls.join("\n"))
-    }, [canBeResetBlacklistedUrls]);
-
-    return <OptionItem
-        title={
-            <div>{t("config_auto_capture_links")}</div>
-        }
-        toggle={
-            <input checked={props.value} onChange={event => props.toggle(event.target.checked)} type="checkbox"
-                   className="checkbox"/>
-        }
-        description={
-            <div className="flex flex-col">
-                <div>{t("config_auto_capture_links_description")}</div>
-                <div className="mt-2"/>
-                <AutoGrowingTextarea
-                    className="textarea"
-                    value={fileTypesString}
-                    onChange={(event) => {
-                        setFileTypesString(event.target.value.toLowerCase())
-                    }}
-                />
-                {
-                    canBeResetTypes && (
-                        <div
-                            onClick={() => props.setFileTypes(props.defaultFileTypes)}
-                            className="link">
-                            {t("reset_to_default")}
-                        </div>
-                    )
                 }
-                <div className="mt-2"/>
-                <div>{t("config_auto_capture_links_file_extensions_description")}</div>
-                <div className="mt-3"/>
-                <div>{t("config_blacklisted_urls_title")}</div>
-                <div className="mt-2"/>
-                <AutoGrowingTextarea
-                    className="textarea"
-                    value={urlsString}
-                    onChange={(event) => {
-                        setUrlsString(event.target.value)
-                    }}
-                />
-                {
-                    canBeResetBlacklistedUrls && (
-                        <div
-                            onClick={() => props.setBlacklistedUrls(props.defaultBlacklistedUrls)}
-                            className="link">
-                            {t("reset_to_default")}
-                        </div>
-                    )
-                }
-                <div className="mt-2"/>
-                <div>{t("config_blacklisted_urls_description")}</div>
-                <div className="mt-3"/>
-                <div className="flex flex-col space-y-2">
-                    <label>{t("config_capture_file_size_limit_kb")}</label>
-                    <div className="flex items-center space-x-2">
-                        <select
-                            value={props.captureFileSizeMinimumKb}
-                            onChange={(e) => props.setCaptureFileSizeMinimumKb(Number(e.target.value))}
-                            className="select select-sm flex-1"
-                        >
-                            <option value={0}>{t("config_capture_file_size_custom_or_no_limit")}</option>
-                            <option value={102400}>100 MB</option>
-                            <option value={512000}>500 MB</option>
-                            <option value={1048576}>1 GB</option>
-                        </select>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                        <label className="text-sm">{t("config_capture_file_size_custom_value")}</label>
-                        <input
-                            type="number"
-                            min={0}
-                            placeholder={t("config_capture_file_size_enter_kb")}
-                            value={props.captureFileSizeMinimumKb}
-                            onChange={(e) => props.setCaptureFileSizeMinimumKb(Number(e.target.value || 0))}
-                            className="input input-sm w-40"
-                        />
-                        <span className="text-xs text-muted">KB</span>
-                    </div>
-                </div>
-                <div className="mt-2"/>
-                <div className="flex flex-col space-y-2">
-                    <label>{t("config_bypass_shortcut")}</label>
-                    <ShortcutCapture
-                        value={props.bypassShortcut}
-                        defaultValue={props.defaultBypassShortcut}
-                        onChange={props.setBypassShortcut}
-                    />
-                </div>
-                <div>{t("config_bypass_shortcut_description")}</div>
-            </div>
-        }
-    />
-}
-
-function ShortcutCapture(
-    props: {
-        value: string,
-        defaultValue?: string,
-        onChange: (shortcut: string) => void,
-        className?: string,
-    }
-) {
-    const [isCapturing, setIsCapturing] = useState(false)
-    const [heldModifiers, setHeldModifiers] = useState<string[]>([])
-    const canBeReset = useMemo(() => {
-        return props.defaultValue !== undefined && props.defaultValue !== props.value
-    }, [props.defaultValue, props.value])
-    // ctrl+click is the secondary click on mac, the click never reaches the page
-    const isUnusableOnMac = useMemo(() => {
-        return isMac() && parseShortcut(props.value).includes("Control")
-    }, [props.value])
-
-    function stopCapturing(target: EventTarget | null) {
-        setHeldModifiers([])
-        setIsCapturing(false)
-        ;(target as HTMLElement | null)?.blur()
-    }
-
-    function modifiersOf(e: React.KeyboardEvent): string[] {
-        const modifiers: string[] = []
-        if (e.ctrlKey) modifiers.push("Control")
-        if (e.altKey) modifiers.push("Alt")
-        if (e.shiftKey) modifiers.push("Shift")
-        if (e.metaKey) modifiers.push("Meta")
-        return modifiers
-    }
-
-    return <div className="flex flex-col space-y-2">
-        <div className="flex items-center space-x-2">
-            <input
-                type="text"
-                readOnly
-                value={isCapturing ? normalizeShortcut(heldModifiers) : props.value}
-                placeholder={
-                    isCapturing
-                        ? t("config_press_a_key")
-                        : props.value
-                }
-                onFocus={() => setIsCapturing(true)}
-                onBlur={() => {
-                    setHeldModifiers([])
-                    setIsCapturing(false)
-                }}
-                onKeyDown={(e) => {
-                    // tab is left alone, it is the only way out of the field with the keyboard
-                    if (e.key === "Tab") {
-                        stopCapturing(null)
-                        return
-                    }
-                    e.preventDefault()
-                    e.stopPropagation()
-                    // escape cancels and keeps the previous shortcut
-                    if (e.key === "Escape") {
-                        stopCapturing(e.target)
-                        return
-                    }
-                    const modifiers = modifiersOf(e)
-                    if (isModifierKey(e.key)) {
-                        setHeldModifiers(modifiers)
-                        return
-                    }
-                    props.onChange(normalizeShortcut([...modifiers, e.key]))
-                    stopCapturing(e.target)
-                }}
-                onKeyUp={(e) => {
-                    // a shortcut made only of modifiers is taken when the first one is released
-                    if (!isCapturing || heldModifiers.length === 0) {
-                        return
-                    }
-                    e.preventDefault()
-                    props.onChange(normalizeShortcut(heldModifiers))
-                    stopCapturing(e.target)
-                }}
-                className={classNames(
-                    "input input-sm flex-1 cursor-pointer select-none",
-                    isCapturing && "input-primary ring-2 ring-primary",
-                    props.className
-                )}
+                description={<div>{t("config_app_sync_description", undefined, props.language)}</div>}
             />
+            {props.syncWithLocalApp && (
+                <div className="flex flex-col space-y-2.5 pl-3 border-l-2 border-base-content/20">
+                    <div className="flex flex-row items-center justify-between">
+                        <span className="text-sm">{t("config_app_sync_language", undefined, props.language)}</span>
+                        <input
+                            checked={props.syncLanguageFromApp}
+                            onChange={(event) => props.setSyncLanguageFromApp(event.target.checked)}
+                            type="checkbox"
+                            className="checkbox checkbox-sm"
+                        />
+                    </div>
+                    <div className="flex flex-row items-center justify-between">
+                        <span className="text-sm">{t("config_app_sync_theme", undefined, props.language)}</span>
+                        <input
+                            checked={props.syncThemeFromApp}
+                            onChange={(event) => props.setSyncThemeFromApp(event.target.checked)}
+                            type="checkbox"
+                            className="checkbox checkbox-sm"
+                        />
+                    </div>
+                    <div className="flex flex-row items-center justify-between gap-2 pt-1">
+                        <span className={classNames(
+                            "text-xs",
+                            props.syncErrorMessage ? "text-error" : "opacity-75"
+                        )}>
+                            {statusText}
+                        </span>
+                        <button
+                            type="button"
+                            onClick={props.onSyncNow}
+                            disabled={props.isSyncing}
+                            className="btn btn-xs btn-primary normal-case shrink-0"
+                        >
+                            {props.isSyncing
+                                ? t("config_app_sync_syncing", undefined, props.language)
+                                : t("config_app_sync_now", undefined, props.language)}
+                        </button>
+                    </div>
+                </div>
+            )}
         </div>
-        {
-            isUnusableOnMac && (
-                <div className="text-warning">
-                    {t("config_bypass_shortcut_control_mac_warning")}
-                </div>
-            )
-        }
-        {
-            canBeReset && (
-                <div
-                    onClick={() => props.defaultValue !== undefined && props.onChange(props.defaultValue)}
-                    className="link">
-                    {t("reset_to_default")}
-                </div>
-            )
-        }
-    </div>
+    );
 }
 
-function HttpApiSection(
-    props: {
-        port: number,
-        setPort: (number: number) => void,
-        apiKey: string,
-        setApiKey: (key: string) => void,
-        onRequestTestPort: () => void,
-    }
-) {
-    const [value, setValue] = useState(props.port)
+function HttpApiSection(props: {
+    port: number;
+    setPort: (number: number) => void;
+    apiKey: string;
+    setApiKey: (key: string) => void;
+    onRequestTestPort: () => void;
+}) {
+    const [value, setValue] = useState(props.port);
     useEffect(() => {
-        setValue(props.port)
-    }, [props.port])
+        setValue(props.port);
+    }, [props.port]);
 
     function emitData() {
-        const newPort = constraintIn(value, Configs.MIN_ALLOWED_PORT, Configs.MAX_ALLOWED_PORT)
-        setValue(newPort)
-        props.setPort(newPort)
+        const newPort = constraintIn(value, Configs.MIN_ALLOWED_PORT, Configs.MAX_ALLOWED_PORT);
+        setValue(newPort);
+        props.setPort(newPort);
     }
 
-    return <div>
-        <OptionItem
-            title={
-                <div>{t("config_port")}</div>
-            }
-            toggle={
-                <>
+    return (
+        <div className="space-y-4">
+            <OptionItem
+                title={<div>{t("config_port")}</div>}
+                toggle={
+                    <>
+                        <input
+                            value={value}
+                            onBlur={() => emitData()}
+                            onChange={(event) => {
+                                const n = Number.parseInt(event.target.value, 10);
+                                if (!Number.isNaN(n)) {
+                                    setValue(n);
+                                }
+                            }}
+                            type="number"
+                            className="w-28 input input-sm input-bordered"
+                        />
+                        <button
+                            type="button"
+                            onClick={() => props.onRequestTestPort()}
+                            className="btn btn-sm btn-primary normal-case"
+                        >
+                            {t("test")}
+                        </button>
+                    </>
+                }
+                description={<div>{t("config_port_description")}</div>}
+            />
+            <OptionItem
+                title={<div>{t("config_api_key")}</div>}
+                toggle={
                     <input
-                        value={value}
-                        onBlur={() => emitData()}
-                        onChange={(event) => {
-                            const v = event.target.value
-                            const n = Number.parseInt(v)
-                            if (Number.isNaN(n)) {
-                                return
-                            }
-                            setValue(n)
-                        }}
-                        type="number" className="w-32 input"/>
-                    <button onClick={() => props.onRequestTestPort()} className="btn btn-primary normal-case">
-                        {t("test")}
-                    </button>
-                </>
-            }
-            description={
-                <div>
-                    {t("config_port_description")}
-                </div>
-            }
-        />
-        <OptionItem
-            className="px-4 pt-4"
-            title={
-                <div>{t("config_api_key")}</div>
-            }
-            toggle={
-                <input
-                    value={props.apiKey}
-                    onChange={event => {
-                        props.setApiKey(event.target.value)
-                    }}
-                    type="text"
-                    className={classNames(
-                        "input",
-                    )}
-                />
-            }
-            description={
-                <div>{t("config_api_key_description")}</div>
-            }
-        />
-    </div>
+                        value={props.apiKey}
+                        onChange={(event) => props.setApiKey(event.target.value)}
+                        type="text"
+                        className="w-48 input input-sm input-bordered"
+                    />
+                }
+                description={<div>{t("config_api_key_description")}</div>}
+            />
+        </div>
+    );
 }
 
-function NativeMessagingSection(
-    props: {
-        isNativeMessagingAvailable: boolean | null
-    }
-) {
-    let reachableContent
+function NativeMessagingSection(props: {
+    isNativeMessagingAvailable: boolean | null;
+}) {
+    let reachableContent = null;
     if (props.isNativeMessagingAvailable === true) {
-        reachableContent = <div className="text-success font-bold">
-            {t("config_native_messaging_host_reachable")}
-        </div>
-    }
-    if (props.isNativeMessagingAvailable === false) {
-        reachableContent = <div className="text-warning font-bold">
-            {t("config_native_messaging_host_not_reachable")}
-        </div>
-    }
-
-    return <div>
-        <OptionItem
-            title={
-                <div>{t("config_native_messaging_host")}</div>
-            }
-            toggle={reachableContent}
-            description={
-                <div>
-                    {t("config_native_messaging_host_description")}
-                </div>
-            }
-        />
-    </div>
-}
-
-function SendCookiesSection(
-    props: {
-        enabled: boolean,
-        toggle: (v: boolean) => void
-    }
-) {
-    return <OptionItem
-        title={
-            <div>{t("config_send_cookies")}</div>
-        }
-        toggle={
-            <input checked={props.enabled} onChange={e => props.toggle(e.target.checked)} type="checkbox"
-                   className="checkbox"/>
-        }
-        description={
-            <div>
-                {t("config_send_cookies_descrption")}
+        reachableContent = (
+            <div className="text-xs text-success font-bold">
+                {t("config_native_messaging_host_reachable")}
             </div>
-        }
-    />
+        );
+    } else if (props.isNativeMessagingAvailable === false) {
+        reachableContent = (
+            <div className="text-xs text-warning font-bold">
+                {t("config_native_messaging_host_not_reachable")}
+            </div>
+        );
+    }
+
+    return (
+        <OptionItem
+            title={<div>{t("config_native_messaging_host")}</div>}
+            toggle={reachableContent}
+            description={<div>{t("config_native_messaging_host_description")}</div>}
+        />
+    );
 }
 
 export default defineExtensionEntry()
     .withType(OptionUiEntryType)
     .withInit(async (ctx) => {
-        const vm = new ToolsViewModel(ctx.getLatestConfig())
-        const container = document.getElementById("app")!
-        createRoot(container).render(
-            <App vm={vm}/>
-        )
-    })
+        const vm = new ToolsViewModel(ctx.getLatestConfig());
+        const container = document.getElementById("app")!;
+        createRoot(container).render(<App vm={vm}/>);
+    });

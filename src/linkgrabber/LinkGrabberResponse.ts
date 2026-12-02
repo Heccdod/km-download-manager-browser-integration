@@ -1,4 +1,4 @@
-export type InterceptedMediaType = "hls" | "http";
+export type InterceptedMediaType = "hls" | "http" | "dash";
 export type InterceptedMediaResult = {
     type: "media",
     mediaType: InterceptedMediaType,

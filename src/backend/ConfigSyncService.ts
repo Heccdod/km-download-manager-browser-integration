@@ -1,16 +1,21 @@
 import * as Backend from "~/backend/Backend";
 import * as Configs from "~/configs/Config";
-import {Config, LanguageOption} from "~/configs/Config";
+import {
+    Config,
+    DEFAULT_MEDIA_FLOATING_RULES,
+    LanguageOption,
+} from "~/configs/Config";
 import {ExtensionSyncProfile, SyncActionResult, SyncConfigResponse} from "~/interfaces/SyncConfig";
 import {Disposable} from "~/utils/disposable";
 
-const SYNC_POLL_INTERVAL_MS = 60_000
-const INITIAL_SYNC_DELAY_MS = 1_500
-const PUSH_DEBOUNCE_MS = 800
-const RECONNECT_SYNC_DEBOUNCE_MS = 500
+const SYNC_POLL_INTERVAL_MS = 20_000
+const INITIAL_SYNC_DELAY_MS = 1_200
+const PUSH_DEBOUNCE_MS = 400
+const RECONNECT_SYNC_DEBOUNCE_MS = 400
 
 let isApplyingRemote = false
 let syncInFlight: Promise<SyncActionResult> | null = null
+let pendingPushRequested = false
 let lastSyncedProfileSignature: string | null = null
 
 export function extractExtensionSyncProfile(config: Config): ExtensionSyncProfile {
@@ -27,6 +32,22 @@ export function extractExtensionSyncProfile(config: Config): ExtensionSyncProfil
         silentAddDownload: config.silentAddDownload,
         silentStartDownload: config.silentStartDownload,
         bypassShortcut: config.bypassShortcut,
+        // M12 新增扩展统一配置与站点规则
+        extensionEnabled: config.extensionEnabled,
+        ignoredFileTypes: [...config.ignoredFileTypes],
+        forceCaptureShortcut: config.forceCaptureShortcut,
+        forceCaptureOnLeftClick: config.forceCaptureOnLeftClick,
+        forceCaptureIgnoreWebAssets: config.forceCaptureIgnoreWebAssets,
+        contextMenuDownloadLink: config.contextMenuDownloadLink,
+        contextMenuDownloadAllLinks: config.contextMenuDownloadAllLinks,
+        contextMenuDownloadSelection: config.contextMenuDownloadSelection,
+        floatingBarEnabled: config.floatingBarEnabled,
+        floatingBarStyle: config.floatingBarStyle,
+        floatingBarSelectionEnabled: config.floatingBarSelectionEnabled,
+        floatingBarMediaTypes: config.floatingBarMediaTypes.map((r) => ({...r})),
+        floatingBarExceptionUrls: [...config.floatingBarExceptionUrls],
+        dontAutoCaptureFromMediaPlayers: config.dontAutoCaptureFromMediaPlayers,
+        siteRules: config.siteRules.map((s) => ({...s})),
     }
 }
 
@@ -83,6 +104,55 @@ function buildRemotePatch(
         patch.silentAddDownload = p.silentAddDownload
         patch.silentStartDownload = p.silentStartDownload
         patch.bypassShortcut = p.bypassShortcut
+
+        // M12 新增字段（远端缺省时保留本地值或安全默认值）
+        if (p.extensionEnabled !== undefined) {
+            patch.extensionEnabled = p.extensionEnabled
+        }
+        if (p.ignoredFileTypes !== undefined) {
+            patch.ignoredFileTypes = p.ignoredFileTypes
+        }
+        if (p.forceCaptureShortcut !== undefined) {
+            patch.forceCaptureShortcut = p.forceCaptureShortcut
+        }
+        if (p.forceCaptureOnLeftClick !== undefined) {
+            patch.forceCaptureOnLeftClick = p.forceCaptureOnLeftClick
+        }
+        if (p.forceCaptureIgnoreWebAssets !== undefined) {
+            patch.forceCaptureIgnoreWebAssets = p.forceCaptureIgnoreWebAssets
+        }
+        if (p.contextMenuDownloadLink !== undefined) {
+            patch.contextMenuDownloadLink = p.contextMenuDownloadLink
+        }
+        if (p.contextMenuDownloadAllLinks !== undefined) {
+            patch.contextMenuDownloadAllLinks = p.contextMenuDownloadAllLinks
+        }
+        if (p.contextMenuDownloadSelection !== undefined) {
+            patch.contextMenuDownloadSelection = p.contextMenuDownloadSelection
+        }
+        if (p.floatingBarEnabled !== undefined) {
+            patch.floatingBarEnabled = p.floatingBarEnabled
+        }
+        if (p.floatingBarStyle === "full" || p.floatingBarStyle === "mini") {
+            patch.floatingBarStyle = p.floatingBarStyle
+        }
+        if (p.floatingBarSelectionEnabled !== undefined) {
+            patch.floatingBarSelectionEnabled = p.floatingBarSelectionEnabled
+        }
+        if (p.floatingBarMediaTypes !== undefined) {
+            patch.floatingBarMediaTypes = p.floatingBarMediaTypes.length > 0
+                ? p.floatingBarMediaTypes
+                : [...DEFAULT_MEDIA_FLOATING_RULES]
+        }
+        if (p.floatingBarExceptionUrls !== undefined) {
+            patch.floatingBarExceptionUrls = p.floatingBarExceptionUrls
+        }
+        if (p.dontAutoCaptureFromMediaPlayers !== undefined) {
+            patch.dontAutoCaptureFromMediaPlayers = p.dontAutoCaptureFromMediaPlayers
+        }
+        if (p.siteRules !== undefined) {
+            patch.siteRules = p.siteRules
+        }
     }
     if (remote.revision > 0 && localConfig.syncRevision !== remote.revision) {
         patch.syncRevision = remote.revision
@@ -106,7 +176,15 @@ async function applyPatchQuietly(patch: Partial<Config>, syncedProfile?: Extensi
 
 export async function syncNow(preferPushIfLocalChanged: boolean = false): Promise<SyncActionResult> {
     if (syncInFlight != null) {
-        return await syncInFlight
+        if (preferPushIfLocalChanged) {
+            pendingPushRequested = true
+        }
+        const inFlightResult = await syncInFlight
+        if (pendingPushRequested) {
+            pendingPushRequested = false
+            return await syncNow(true)
+        }
+        return inFlightResult
     }
     const runner = runSync(preferPushIfLocalChanged).finally(() => {
         syncInFlight = null

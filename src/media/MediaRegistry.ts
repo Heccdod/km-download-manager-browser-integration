@@ -5,6 +5,7 @@ import {DownloadableMedia, MediaOnTab} from "~/media/MediaOnTab";
 import {sendMessage} from "webext-bridge/background";
 import * as HLSUtils from "~/media/HLSUtils"
 import {DefinedCommands} from "~/message/Commands";
+import type {DomMediaCandidatePayload} from "~/shim";
 
 export class MediaRegistry implements OnMediaInterceptedFromRequestListener {
     private readonly tabsMap: Record<number, MediaOnTab | undefined> = {}
@@ -21,7 +22,7 @@ export class MediaRegistry implements OnMediaInterceptedFromRequestListener {
         if (!result) {
             result = new MediaOnTab(tabId, {
                 onListUpdated(list: DownloadableMedia[]) {
-                    onDownloadableMediaProcessed(tabId, list)
+                    void onDownloadableMediaProcessed(tabId, list)
                 }
             })
             this.tabsMap[tabId] = result
@@ -53,16 +54,23 @@ export class MediaRegistry implements OnMediaInterceptedFromRequestListener {
         )
     }
 
-
     async onMediaDetected(tabId: number, mediaResult: InterceptedMediaResult) {
         if (tabId < 0) {
             return
         }
-        await (
-            this
-                .getOrCreateMediaInPage(tabId)
-                .process(mediaResult)
-        )
+        await this.getOrCreateMediaInPage(tabId).process(mediaResult)
+    }
+
+    async onDomMediaReported(tabId: number, candidates: DomMediaCandidatePayload[]) {
+        if (tabId < 0 || !candidates || candidates.length === 0) {
+            return
+        }
+        await this.getOrCreateMediaInPage(tabId).processDomMedia(candidates)
+    }
+
+    getMediaForTab(tabId: number): DownloadableMedia[] {
+        if (tabId < 0) return []
+        return this.tabsMap[tabId]?.getAllMedia() ?? []
     }
 }
 
@@ -70,12 +78,16 @@ async function onDownloadableMediaProcessed(
     tabId: number,
     downloadableMedia: DownloadableMedia[],
 ) {
-    await sendMessage(
-        DefinedCommands.DOWNLOADABLE_MEDIA_DETECTED,
-        downloadableMedia,
-        {
-            tabId: tabId,
-            context: "content-script"
-        }
-    )
+    try {
+        await sendMessage(
+            DefinedCommands.DOWNLOADABLE_MEDIA_DETECTED,
+            downloadableMedia,
+            {
+                tabId: tabId,
+                context: "content-script"
+            }
+        )
+    } catch {
+        // Content script 尚未就绪或页面已关闭时安全忽略
+    }
 }
