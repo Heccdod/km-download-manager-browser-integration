@@ -14,10 +14,28 @@ const INITIAL_SYNC_DELAY_MS = 1_200
 const PUSH_DEBOUNCE_MS = 400
 const RECONNECT_SYNC_DEBOUNCE_MS = 400
 
-let isApplyingRemote = false
+let applyingRemoteDepth = 0
 let syncInFlight: Promise<SyncActionResult> | null = null
 let pendingPushRequested = false
 let lastSyncedProfileSignature: string | null = null
+
+export function isApplyingRemoteConfig(): boolean {
+    return applyingRemoteDepth > 0
+}
+
+function runQuietly<T>(action: () => Promise<T> | T): Promise<T> {
+    applyingRemoteDepth++
+    let pending: Promise<T>
+    try {
+        pending = Promise.resolve(action())
+    } catch (e) {
+        applyingRemoteDepth = Math.max(0, applyingRemoteDepth - 1)
+        return Promise.reject(e)
+    }
+    return pending.finally(() => {
+        applyingRemoteDepth = Math.max(0, applyingRemoteDepth - 1)
+    })
+}
 
 export function extractExtensionSyncProfile(config: Config): ExtensionSyncProfile {
     return {
@@ -179,17 +197,25 @@ function mergeInitialSiteRules(
     return merged
 }
 
-async function applyPatchQuietly(patch: Partial<Config>, syncedProfile?: ExtensionSyncProfile | null) {
+async function applyPatchQuietly(
+    patch: Partial<Config>,
+    options: {
+        useNormalizedLocalProfileForSignature?: boolean
+        fallbackSyncedProfile?: ExtensionSyncProfile | null
+    } = {},
+) {
     if (Object.keys(patch).length === 0) return
-    isApplyingRemote = true
-    try {
-        if (syncedProfile != null) {
-            lastSyncedProfileSignature = profileSignature(syncedProfile)
-        }
+    await runQuietly(async () => {
         await Configs.setConfigItems(patch)
-    } finally {
-        isApplyingRemote = false
-    }
+        if (options.useNormalizedLocalProfileForSignature) {
+            // 远端档案落盘并经 Zod 规范化后，直接基于最新本地配置计算签名，彻底消除规范化差异导致的签名漂移
+            lastSyncedProfileSignature = profileSignature(
+                extractExtensionSyncProfile(Configs.getLatestConfig()),
+            )
+        } else if (options.fallbackSyncedProfile != null) {
+            lastSyncedProfileSignature = profileSignature(options.fallbackSyncedProfile)
+        }
+    })
 }
 
 export async function syncNow(preferPushIfLocalChanged: boolean = false): Promise<SyncActionResult> {
@@ -211,6 +237,28 @@ export async function syncNow(preferPushIfLocalChanged: boolean = false): Promis
     return await runner
 }
 
+async function pushLocalProfile(
+    localConfig: Config,
+    localProfile: ExtensionSyncProfile,
+    shouldSeedDesktop: boolean,
+): Promise<SyncActionResult> {
+    const baseRevision = shouldSeedDesktop ? 0 : localConfig.syncRevision
+    const putResult = await Backend.putSyncConfig(baseRevision, localProfile, shouldSeedDesktop)
+    const authoritative = putResult.data
+    const applyRemoteOnConflict = putResult.conflict
+    const patch = buildRemotePatch(localConfig, authoritative, applyRemoteOnConflict)
+    await applyPatchQuietly(patch, {
+        useNormalizedLocalProfileForSignature: applyRemoteOnConflict,
+        fallbackSyncedProfile: localProfile,
+    })
+    return {
+        success: true,
+        revision: authoritative.revision,
+        syncedAt: patch.lastSyncedAt ?? Date.now(),
+        desktopAppVersion: authoritative.desktop.appVersion,
+    }
+}
+
 async function runSync(preferPushIfLocalChanged: boolean): Promise<SyncActionResult> {
     const localConfig = Configs.getLatestConfig()
     if (!localConfig.syncWithLocalApp) {
@@ -221,28 +269,18 @@ async function runSync(preferPushIfLocalChanged: boolean): Promise<SyncActionRes
         const localProfile = extractExtensionSyncProfile(localConfig)
         const localSig = profileSignature(localProfile)
 
-        // 1. 桌面端尚无扩展档案，或本地有未推送的新变更且优先推送时 -> 上传至桌面端
         const shouldSeedDesktop = remote.revision === 0 || remote.extensionProfile == null
         const hasMemoryChange = lastSyncedProfileSignature !== null && localSig !== lastSyncedProfileSignature
         const hasPendingLocalChange = localConfig.hasPendingLocalSync || hasMemoryChange
 
-        if (shouldSeedDesktop || (preferPushIfLocalChanged && hasPendingLocalChange)) {
-            const baseRevision = shouldSeedDesktop ? 0 : localConfig.syncRevision
-            const putResult = await Backend.putSyncConfig(baseRevision, localProfile, shouldSeedDesktop)
-            const authoritative = putResult.data
-            const applyRemoteOnConflict = putResult.conflict
-            const effectiveProfile = authoritative.extensionProfile ?? localProfile
-            const patch = buildRemotePatch(localConfig, authoritative, applyRemoteOnConflict)
-            await applyPatchQuietly(patch, effectiveProfile)
-            return {
-                success: true,
-                revision: authoritative.revision,
-                syncedAt: patch.lastSyncedAt ?? Date.now(),
-                desktopAppVersion: authoritative.desktop.appVersion,
-            }
+        // 1. 桌面端尚无扩展档案 -> 直接上传本地配置作为初始种子
+        if (shouldSeedDesktop) {
+            return await pushLocalProfile(localConfig, localProfile, true)
         }
 
-        // 2. 初次连接且本地未建立同步基线 (syncRevision === 0)，保留本地与桌面并集 siteRules 防止覆盖丢失
+        // 2. 初次连接且本地未建立同步基线 (syncRevision === 0) 且桌面端已有档案：
+        // 即使首次拉取前本地已修改规则并置 hasPendingLocalSync = true，也优先走并集合并路径，
+        // 避免以 baseRevision = 0 直接 PUT 触发 409 冲突导致本地站点规则被远端全量覆盖丢失。
         if (localConfig.syncRevision === 0 && remote.revision > 0 && remote.extensionProfile != null) {
             const mergedRules = mergeInitialSiteRules(remote.extensionProfile.siteRules, localConfig.siteRules)
             const mergedRemoteProfile: ExtensionSyncProfile = {
@@ -254,7 +292,9 @@ async function runSync(preferPushIfLocalChanged: boolean): Promise<SyncActionRes
                 const putMerged = await Backend.putSyncConfig(remote.revision, mergedRemoteProfile, false)
                 const auth = putMerged.data
                 const patch = buildRemotePatch(localConfig, auth, true)
-                await applyPatchQuietly(patch, auth.extensionProfile ?? mergedRemoteProfile)
+                await applyPatchQuietly(patch, {
+                    useNormalizedLocalProfileForSignature: true,
+                })
                 return {
                     success: true,
                     revision: auth.revision,
@@ -263,7 +303,9 @@ async function runSync(preferPushIfLocalChanged: boolean): Promise<SyncActionRes
                 }
             }
             const patch = buildRemotePatch(localConfig, remote, true)
-            await applyPatchQuietly(patch, remote.extensionProfile)
+            await applyPatchQuietly(patch, {
+                useNormalizedLocalProfileForSignature: true,
+            })
             return {
                 success: true,
                 revision: remote.revision,
@@ -272,15 +314,20 @@ async function runSync(preferPushIfLocalChanged: boolean): Promise<SyncActionRes
             }
         }
 
-        // 3. 当远端 revision 有更新，或无待推送变更时对齐语言、主题与扩展档案
+        // 3. 已建立同步基线且本地有未推送的新变更且优先推送时 -> 上传至桌面端
+        if (preferPushIfLocalChanged && hasPendingLocalChange) {
+            return await pushLocalProfile(localConfig, localProfile, false)
+        }
+
+        // 4. 当远端 revision 有更新，或无待推送变更时对齐语言、主题与扩展档案
         const shouldApplyRemoteProfile =
             remote.extensionProfile != null &&
             remote.revision > localConfig.syncRevision
         const patch = buildRemotePatch(localConfig, remote, shouldApplyRemoteProfile)
-        const effectiveProfile = shouldApplyRemoteProfile && remote.extensionProfile != null
-            ? remote.extensionProfile
-            : localProfile
-        await applyPatchQuietly(patch, effectiveProfile)
+        await applyPatchQuietly(patch, {
+            useNormalizedLocalProfileForSignature: shouldApplyRemoteProfile,
+            fallbackSyncedProfile: localProfile,
+        })
         return {
             success: true,
             revision: remote.revision,
@@ -322,7 +369,7 @@ export function startConfigSyncService() {
     }, SYNC_POLL_INTERVAL_MS)
 
     const sub = Configs.getOnChanged().subscribe((config) => {
-        if (isApplyingRemote) {
+        if (isApplyingRemoteConfig()) {
             return
         }
         const reconnectOrToggleChanged =
@@ -352,12 +399,10 @@ export function startConfigSyncService() {
         const nextSig = profileSignature(extractExtensionSyncProfile(config))
         if (nextSig !== lastSyncedProfileSignature) {
             if (!config.hasPendingLocalSync) {
-                isApplyingRemote = true
-                try {
-                    void Configs.setConfigItem("hasPendingLocalSync", true)
-                } finally {
-                    isApplyingRemote = false
-                }
+                // 等待异步存储写入 settle 后再复位深度计数，避免 storage.onChanged 回弹或并发覆写标志位
+                void runQuietly(() => Configs.setConfigItem("hasPendingLocalSync", true)).catch(() => {
+                    // 静默忽略临时存储写入异常，避免产生未捕获的 Promise 拒绝
+                })
             }
             if (pushTimer != null) clearTimeout(pushTimer)
             pushTimer = setTimeout(() => {

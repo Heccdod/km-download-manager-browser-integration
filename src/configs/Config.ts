@@ -8,12 +8,19 @@ import {BehaviorSubject, Observable} from "rxjs";
 import type {MediaFloatingRule, SyncedSiteRule} from "~/interfaces/SyncConfig";
 
 let _currentConfig: Config | null = null
+let _currentConfigSerialized: string | null = null
+let _booted = false
 
 let _onChanged: BehaviorSubject<Config> | null = null
 
 function setCurrentConfig(config: Config) {
     const parsedConfig: Config = ConfigType.parse(config);
+    const serialized = JSON.stringify(parsedConfig)
+    if (_currentConfig != null && serialized === _currentConfigSerialized) {
+        return
+    }
     _currentConfig = parsedConfig
+    _currentConfigSerialized = serialized
     if (_onChanged == null) {
         _onChanged = new BehaviorSubject(parsedConfig)
     } else {
@@ -23,16 +30,19 @@ function setCurrentConfig(config: Config) {
 
 export async function setConfigItem<K extends keyof Config>(key: K, value: Config[K]) {
     await browser.storage.local.set({[key]: value})
+    setCurrentConfig(await getConfigsFromStorageOrDefault())
 }
 
 export async function setConfigItems(partial: Partial<Config>) {
     if (Object.keys(partial).length === 0) return
     await browser.storage.local.set(partial)
+    setCurrentConfig(await getConfigsFromStorageOrDefault())
 }
 
 
 export async function boot() {
-    if (_currentConfig === null) {
+    if (!_booted) {
+        _booted = true
         setCurrentConfig(await getConfigsFromStorageOrDefault())
         browser.storage.local.onChanged.addListener(() => {
             run(async () => {

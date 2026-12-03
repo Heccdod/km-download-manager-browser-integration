@@ -5,6 +5,64 @@ interface ParsedPattern {
     pathPrefix: string | null;
     isWildcardHost: boolean;
     wildcardCount: number;
+    totalLength: number;
+}
+
+/**
+ * 规范化 URL.hostname，兼容带方括号与无方括号裸 IPv6 地址（统一为 `[...]` 形态）。
+ */
+function normalizeTargetHost(rawHostname: string): string {
+    const lower = rawHostname.trim().toLowerCase();
+    if (!lower) return "";
+    if (!lower.startsWith("[") && lower.indexOf(":") !== lower.lastIndexOf(":")) {
+        return `[${lower}]`;
+    }
+    return lower;
+}
+
+/**
+ * 剥离主机字符串末尾的 `:port`，兼容方括号包裹的 IPv6 字面量与裸 IPv6：
+ * - `[::1]:8080` -> `[::1]`
+ * - `[2001:db8::1]:443` -> `[2001:db8::1]`
+ * - `[2001:0db8::0001]:443` -> `[2001:db8::1]`
+ * - `::1` -> `[::1]`
+ * - `example.com:8080` -> `example.com`
+ */
+function stripPortFromHost(rawHost: string): string {
+    if (!rawHost) return "";
+    if (rawHost.startsWith("[")) {
+        const closingIdx = rawHost.indexOf("]");
+        if (closingIdx > 0) {
+            const bracketed = rawHost.slice(0, closingIdx + 1);
+            if (!bracketed.includes("*")) {
+                try {
+                    return normalizeTargetHost(new URL(`http://${bracketed}`).hostname);
+                } catch {
+                    return bracketed;
+                }
+            }
+            return bracketed;
+        }
+        return rawHost;
+    }
+    const firstColon = rawHost.indexOf(":");
+    if (firstColon < 0) {
+        return rawHost;
+    }
+    const lastColon = rawHost.lastIndexOf(":");
+    if (firstColon !== lastColon) {
+        // 含多个冒号视为无方括号裸 IPv6 字面量，保留完整地址并统一包裹方括号
+        const bracketed = `[${rawHost}]`;
+        if (!rawHost.includes("*")) {
+            try {
+                return normalizeTargetHost(new URL(`http://${bracketed}`).hostname);
+            } catch {
+                return bracketed;
+            }
+        }
+        return bracketed;
+    }
+    return firstColon > 0 ? rawHost.slice(0, firstColon) : "";
 }
 
 export function normalizeSiteHostPattern(rawHost: string): string {
@@ -25,19 +83,17 @@ function parsePattern(pattern: string): ParsedPattern | null {
     const normalized = normalizeSiteHostPattern(pattern);
     if (!normalized) return null;
     const slashIdx = normalized.indexOf("/");
-    let hostPart = slashIdx >= 0 ? normalized.slice(0, slashIdx) : normalized;
+    const rawHostPart = slashIdx >= 0 ? normalized.slice(0, slashIdx) : normalized;
     const pathPrefix = slashIdx >= 0 ? normalized.slice(slashIdx) : null;
-    // 去掉端口（仅当存在 host:port 时）
-    const colonIdx = hostPart.indexOf(":");
-    if (colonIdx > 0) {
-        hostPart = hostPart.slice(0, colonIdx);
-    }
+    // 去掉端口（兼容 [ipv6]:port 与 host:port）
+    const hostPart = stripPortFromHost(rawHostPart);
     if (!hostPart) return null;
     return {
         hostPattern: hostPart,
         pathPrefix: pathPrefix && pathPrefix !== "" ? pathPrefix : null,
         isWildcardHost: hostPart.includes("*"),
         wildcardCount: (normalized.match(/\*/g) ?? []).length,
+        totalLength: normalized.length,
     };
 }
 
@@ -79,6 +135,34 @@ function pathMatches(pathPattern: string, targetPath: string): boolean {
 }
 
 /**
+ * 严格对齐桌面端 PerHostSettingsManager 的 5 级词典序优先级比较：
+ * 1. hasPathPattern（降序：带路径规则优先）
+ * 2. exactHost（降序：主机精确匹配优先于主机通配符）
+ * 3. wildcardCount（升序：通配符数量越少越优先）
+ * 4. hostLength（降序：主机模式越长越具体）
+ * 5. totalLength（降序：完整规范化规则越长越具体）
+ *
+ * 返回值 > 0 表示候选 a 优先级高于 b；< 0 表示低于 b；0 表示平级。
+ */
+function compareMatchPriority(a: ParsedPattern, b: ParsedPattern): number {
+    const aHasPath = a.pathPrefix != null ? 1 : 0;
+    const bHasPath = b.pathPrefix != null ? 1 : 0;
+    if (aHasPath !== bHasPath) return aHasPath - bHasPath;
+
+    const aExactHost = a.isWildcardHost ? 0 : 1;
+    const bExactHost = b.isWildcardHost ? 0 : 1;
+    if (aExactHost !== bExactHost) return aExactHost - bExactHost;
+
+    if (a.wildcardCount !== b.wildcardCount) return b.wildcardCount - a.wildcardCount;
+
+    if (a.hostPattern.length !== b.hostPattern.length) {
+        return a.hostPattern.length - b.hostPattern.length;
+    }
+
+    return a.totalLength - b.totalLength;
+}
+
+/**
  * 与桌面端 PerHostSettingsManager 对齐的站点匹配优先级：
  * 带路径规则 > 主机精确规则 > 通配符数量更少 > 主机更长 > 总规则更长
  */
@@ -98,11 +182,11 @@ export function findSiteRuleForUrl(
     if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
         return null;
     }
-    const targetHost = parsedUrl.hostname.toLowerCase();
+    const targetHost = normalizeTargetHost(parsedUrl.hostname);
     const targetPath = (parsedUrl.pathname || "/").toLowerCase();
 
     let bestRule: SyncedSiteRule | null = null;
-    let bestScore = -1;
+    let bestParsed: ParsedPattern | null = null;
 
     for (const rule of siteRules) {
         const parsed = parsePattern(rule.host);
@@ -111,14 +195,8 @@ export function findSiteRuleForUrl(
         if (parsed.pathPrefix != null && !pathMatches(parsed.pathPrefix, targetPath)) {
             continue;
         }
-        let score = parsed.isWildcardHost ? 100_000 : 200_000;
-        if (parsed.pathPrefix != null) {
-            score += 1_000_000 + parsed.pathPrefix.length * 20;
-        }
-        score += (100 - Math.min(parsed.wildcardCount, 99)) * 1_000;
-        score += parsed.hostPattern.length * 10;
-        if (score > bestScore) {
-            bestScore = score;
+        if (bestParsed == null || compareMatchPriority(parsed, bestParsed) > 0) {
+            bestParsed = parsed;
             bestRule = rule;
         }
     }
@@ -133,7 +211,7 @@ export function extractSiteHost(url: string | null | undefined): string | null {
         if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
             return null;
         }
-        return parsed.hostname.toLowerCase() || null;
+        return normalizeTargetHost(parsed.hostname) || null;
     } catch {
         return null;
     }
