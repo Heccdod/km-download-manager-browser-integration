@@ -18,7 +18,11 @@ export function getManifestForChrome(): ManifestV3 {
         },
         action: getBrowserActionInfo(),
         host_permissions: getHostPermissions(),
-        permissions: getCommonPermissions(),
+        permissions: [
+            ...getCommonPermissions(),
+            // 允许接管下载期间短暂抑制 Chrome/Edge 下载浮层，防止闪出「已取消」气泡
+            "downloads.ui",
+        ],
     }
     /*return {
         manifest_version: 2,

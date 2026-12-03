@@ -43,6 +43,9 @@ type DownloadItemWithFinalUrl = Downloads.DownloadItem & {
 const DEDUP_WINDOW_MS = 3_000
 const PENDING_REQUEST_TTL_MS = 60_000
 const MAX_PENDING_REQUESTS = 500
+const HIJACKED_DOWNLOAD_TTL_MS = 30_000
+const CANCEL_ERASE_RETRY_DELAYS_MS = [120, 400, 1_000] as const
+const DOWNLOAD_UI_RESTORE_DELAY_MS = 1_000
 
 const WEB_ASSET_CONTENT_TYPES = [
     "text/",
@@ -66,6 +69,10 @@ export abstract class DownloadLinkInterceptor {
     private onMediaDetectedListener: OnMediaInterceptedFromRequestListener | null = null
     private tabCache: Record<number, TabInfo> = {}
     private readonly recentSentUrls: Map<string, number> = new Map()
+    private readonly hijackedDownloadIds: Map<number, number> = new Map()
+    private downloadUiSuppressCount = 0
+    private isDownloadUiSuppressed = false
+    private downloadUiRestoreTimer: ReturnType<typeof setTimeout> | null = null
 
     protected normalizeUrlForMatch(url: string): string {
         try {
@@ -429,6 +436,9 @@ export abstract class DownloadLinkInterceptor {
     }
 
     redirectDownloadsToExtension(ensureReady: () => Promise<void> = async () => {}) {
+        // MV3 Service Worker 休眠/异常重启自愈兜底：防止上次休眠前处于下载浮层抑制态导致气泡永久卡死在 disabled
+        this.applyDownloadUiEnabled(true)
+
         const filter: WebRequest.RequestFilter = {
             urls: ["*://*/*"],
         }
@@ -551,6 +561,18 @@ export abstract class DownloadLinkInterceptor {
                 return extra
             })
         )
+        // 监听浏览器下载状态变更：Chrome/Edge 在 cancel 后异步落盘 state="interrupted" 时立刻补擦除，防止残留「已取消」条目
+        browser.downloads?.onChanged?.addListener((delta) => {
+            this.cleanupExpiredHijackedDownloads()
+            if (!this.hijackedDownloadIds.has(delta.id)) {
+                return
+            }
+            const currentState = delta.state?.current
+            const existsCleared = delta.exists?.current === false
+            if (currentState === "interrupted" || currentState === "complete" || existsCleared) {
+                this.eraseHijackedDownloadSilently(delta.id)
+            }
+        })
         browser.downloads?.onCreated?.addListener(async (rawDetails) => {
             const details = rawDetails as DownloadItemWithFinalUrl
             const initialUrl = details.finalUrl || details.url
@@ -572,6 +594,7 @@ export abstract class DownloadLinkInterceptor {
             await Promise.all([pausePromise, ensureReady()])
 
             let handedOffToApp = false
+            let uiSuppressed = false
             try {
                 const config = getLatestConfig()
                 if (!config.extensionEnabled) {
@@ -584,6 +607,10 @@ export abstract class DownloadLinkInterceptor {
                 if (!isForceCapture && !config.autoCaptureLinks) {
                     return
                 }
+
+                // 进入接管判断流程：短暂抑制 Chrome/Edge 下载浮层，防止闪出「已取消」气泡
+                this.suppressDownloadUiTemporarily()
+                uiSuppressed = true
 
                 if (interceptedRequest?.handledOnWebRequest) {
                     handedOffToApp = true
@@ -719,10 +746,133 @@ export abstract class DownloadLinkInterceptor {
                 }
             } finally {
                 if (!handedOffToApp) {
+                    if (uiSuppressed) {
+                        this.restoreDownloadUiSoon(0)
+                    }
                     await this.resumeDownload(details.id)
+                } else if (uiSuppressed) {
+                    this.restoreDownloadUiSoon(DOWNLOAD_UI_RESTORE_DELAY_MS)
                 }
             }
         })
+    }
+
+    private cleanupExpiredHijackedDownloads(now: number = Date.now()) {
+        for (const [id, timestamp] of this.hijackedDownloadIds.entries()) {
+            if (now - timestamp > HIJACKED_DOWNLOAD_TTL_MS) {
+                this.hijackedDownloadIds.delete(id)
+            }
+        }
+    }
+
+    private eraseHijackedDownloadSilently(id: number) {
+        try {
+            const maybePromise = browser.downloads?.erase?.({ id })
+            if (maybePromise && typeof maybePromise.catch === "function") {
+                maybePromise.catch(() => {})
+            }
+        } catch {
+            // 忽略浏览器已移除条目或不支持的异常
+        }
+    }
+
+    private scheduleEraseRetries(id: number) {
+        for (const delayMs of CANCEL_ERASE_RETRY_DELAYS_MS) {
+            setTimeout(() => {
+                void this.checkAndEraseResidualDownload(id)
+            }, delayMs)
+        }
+    }
+
+    private async checkAndEraseResidualDownload(id: number) {
+        try {
+            if (typeof browser.downloads?.search === "function") {
+                const items = await browser.downloads.search({ id })
+                if (!Array.isArray(items) || items.length === 0) {
+                    return
+                }
+                const item = items[0]
+                if (item?.state === "in_progress") {
+                    try {
+                        await browser.downloads.cancel(id)
+                    } catch {
+                        // 忽略取消异常
+                    }
+                }
+                if (item?.exists) {
+                    try {
+                        await browser.downloads.removeFile(id)
+                    } catch {
+                        // 忽略删文件异常
+                    }
+                }
+            }
+            await browser.downloads.erase({ id })
+        } catch {
+            // 忽略延迟回查擦除过程中的异常
+        }
+    }
+
+    private applyDownloadUiEnabled(enabled: boolean) {
+        try {
+            const chromeGlobal = (globalThis as any).chrome
+            const chromeDownloads = chromeGlobal?.downloads
+            if (typeof chromeDownloads?.setUiOptions === "function") {
+                const result = chromeDownloads.setUiOptions({ enabled }, () => {
+                    // 消费 Chrome callback 模式下的 runtime.lastError（例如其他扩展同时禁用了下载 UI），避免控制台报错
+                    void chromeGlobal?.runtime?.lastError
+                })
+                if (result && typeof result.catch === "function") {
+                    result.catch(() => {})
+                }
+                return
+            }
+            if (typeof chromeDownloads?.setShelfEnabled === "function") {
+                chromeDownloads.setShelfEnabled(enabled)
+            }
+        } catch {
+            // Firefox 或未授予 downloads.ui 权限时静默跳过
+        }
+    }
+
+    /**
+     * 短暂抑制 Chrome/Edge 下载浮层（带引用计数），避免被接管的下载闪出「已取消」气泡。
+     */
+    suppressDownloadUiTemporarily() {
+        this.downloadUiSuppressCount += 1
+        if (this.downloadUiRestoreTimer !== null) {
+            clearTimeout(this.downloadUiRestoreTimer)
+            this.downloadUiRestoreTimer = null
+        }
+        if (!this.isDownloadUiSuppressed) {
+            this.isDownloadUiSuppressed = true
+            this.applyDownloadUiEnabled(false)
+        }
+    }
+
+    /**
+     * 释放一次下载浮层抑制计数，并在无活跃抑制时立即（delayMs<=0）或防抖延迟后恢复下载浮层。
+     */
+    restoreDownloadUiSoon(delayMs: number = DOWNLOAD_UI_RESTORE_DELAY_MS) {
+        this.downloadUiSuppressCount = Math.max(0, this.downloadUiSuppressCount - 1)
+        if (this.downloadUiRestoreTimer !== null) {
+            clearTimeout(this.downloadUiRestoreTimer)
+            this.downloadUiRestoreTimer = null
+        }
+        if (delayMs <= 0) {
+            if (this.downloadUiSuppressCount === 0 && this.isDownloadUiSuppressed) {
+                this.isDownloadUiSuppressed = false
+                this.applyDownloadUiEnabled(true)
+            }
+            return
+        }
+        this.downloadUiRestoreTimer = setTimeout(() => {
+            this.downloadUiRestoreTimer = null
+            if (this.downloadUiSuppressCount === 0 && this.isDownloadUiSuppressed) {
+                this.isDownloadUiSuppressed = false
+                this.applyDownloadUiEnabled(true)
+            }
+        }, delayMs)
     }
 
     private extractBasename(pathOrName?: string | null): string | null {
@@ -754,13 +904,30 @@ export abstract class DownloadLinkInterceptor {
     }
 
     async cancelDownload(id: number) {
+        // 先记录被接管 ID，确保 cancel 触发的异步 onChanged(interrupted) 能立刻命中补擦除
+        this.cleanupExpiredHijackedDownloads()
+        this.hijackedDownloadIds.set(id, Date.now())
+
         try {
             await browser.downloads.cancel(id)
-            await browser.downloads.erase({id: id})
+        } catch {
+            // 已中断/已完成或无该记录时可能抛错，继续执行后续清理
+        }
+
+        // 必须先 removeFile 再 erase，否则 erase 后 removeFile 会报无效 ID
+        try {
             await browser.downloads.removeFile(id)
         } catch {
-            // ignore
+            // 文件尚未落盘或已删除时会抛错，忽略
         }
+
+        try {
+            await browser.downloads.erase({ id })
+        } catch {
+            // 单次擦除失败时依赖 onChanged 与延迟回查兜底
+        }
+
+        this.scheduleEraseRetries(id)
     }
 
 
