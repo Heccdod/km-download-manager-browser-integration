@@ -18,6 +18,7 @@ import type {DomMediaCandidatePayload} from "~/shim";
 
 const showPopupDelayed = debounce(500)
 const reportDomMediaDelayed = debounce(1200)
+const MAX_REPORTED_DOM_URLS = 2000
 const reportedDomMediaUrls = new Set<string>()
 
 async function checkAndReportLinks() {
@@ -76,6 +77,9 @@ function scanAndReportDomMedia() {
             }
             if (reportedDomMediaUrls.has(rawUrl)) {
                 continue
+            }
+            if (reportedDomMediaUrls.size >= MAX_REPORTED_DOM_URLS) {
+                reportedDomMediaUrls.clear()
             }
             reportedDomMediaUrls.add(rawUrl)
             candidates.push({
@@ -226,10 +230,37 @@ export default defineExtensionEntry()
                 MediaPopup.updatePopup(msg.data)
             })
 
-            // DOM 兜底媒体扫描 + 防抖监听动态挂载的 <video>/<audio>
+            // DOM 兜底媒体扫描 + 按需过滤并防抖监听动态挂载的 <video>/<audio>/<source>
             reportDomMediaDelayed(() => scanAndReportDomMedia())
-            const observer = new MutationObserver(() => {
-                reportDomMediaDelayed(() => scanAndReportDomMedia())
+            const isMediaRelatedElement = (node: Node): boolean => {
+                if (node.nodeType !== Node.ELEMENT_NODE) return false
+                const el = node as Element
+                const tag = el.tagName
+                if (tag === "VIDEO" || tag === "AUDIO" || tag === "SOURCE") return true
+                return el.querySelector?.("video, audio, source[src]") != null
+            }
+            const observer = new MutationObserver((mutations) => {
+                let relevant = false
+                for (const m of mutations) {
+                    if (m.type === "attributes") {
+                        const targetTag = (m.target as Element | null)?.tagName
+                        if (targetTag === "VIDEO" || targetTag === "AUDIO" || targetTag === "SOURCE") {
+                            relevant = true
+                            break
+                        }
+                    } else if (m.type === "childList" && m.addedNodes.length > 0) {
+                        for (let i = 0; i < m.addedNodes.length; i++) {
+                            if (isMediaRelatedElement(m.addedNodes[i])) {
+                                relevant = true
+                                break
+                            }
+                        }
+                        if (relevant) break
+                    }
+                }
+                if (relevant) {
+                    reportDomMediaDelayed(() => scanAndReportDomMedia())
+                }
             })
             if (document.documentElement) {
                 observer.observe(document.documentElement, {

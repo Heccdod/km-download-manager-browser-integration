@@ -17,7 +17,22 @@ import {DownloadRequestItem} from "~/interfaces/DownloadRequestItem";
 
 function receiveMessageFromContentScripts() {
     onMessage(DefinedCommands.ADD_DOWNLOAD, async (msg) => {
-        return await addDownload(msg.data)
+        const senderTabId = (msg.sender as {tabId?: number} | undefined)?.tabId
+        const sendHeaders = Configs.getLatestConfig().sendHeaders
+        const registry = getMediaRegistry()
+        const enriched = (msg.data ?? []).map((item) => {
+            if (!sendHeaders) {
+                return {...item, headers: null}
+            }
+            if (item.headers == null && registry != null) {
+                const mediaHeaders = registry.getHeadersForMediaUri(senderTabId, item.link)
+                if (mediaHeaders) {
+                    return {...item, headers: mediaHeaders}
+                }
+            }
+            return item
+        })
+        return await addDownload(enriched)
     })
     onMessage(DefinedCommands.TEST_HTTP_PORT, async (msg) => {
         return await backend.httpPing(msg.data)

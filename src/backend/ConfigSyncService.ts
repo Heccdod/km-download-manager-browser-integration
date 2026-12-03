@@ -5,7 +5,8 @@ import {
     DEFAULT_MEDIA_FLOATING_RULES,
     LanguageOption,
 } from "~/configs/Config";
-import {ExtensionSyncProfile, SyncActionResult, SyncConfigResponse} from "~/interfaces/SyncConfig";
+import {ExtensionSyncProfile, SyncActionResult, SyncConfigResponse, SyncedSiteRule} from "~/interfaces/SyncConfig";
+import {normalizeSiteHostPattern} from "~/utils/SiteRuleMatcher";
 import {Disposable} from "~/utils/disposable";
 
 const SYNC_POLL_INTERVAL_MS = 20_000
@@ -158,7 +159,24 @@ function buildRemotePatch(
         patch.syncRevision = remote.revision
     }
     patch.lastSyncedAt = Date.now()
+    patch.hasPendingLocalSync = false
     return patch
+}
+
+function mergeInitialSiteRules(
+    desktopRules: ReadonlyArray<SyncedSiteRule> | undefined,
+    localRules: ReadonlyArray<SyncedSiteRule>,
+): SyncedSiteRule[] {
+    const merged: SyncedSiteRule[] = (desktopRules ?? []).map((r) => ({...r}))
+    const seenKeys = new Set(merged.map((r) => normalizeSiteHostPattern(r.host)))
+    for (const localRule of localRules) {
+        const key = normalizeSiteHostPattern(localRule.host)
+        if (key && !seenKeys.has(key)) {
+            seenKeys.add(key)
+            merged.push({...localRule})
+        }
+    }
+    return merged
 }
 
 async function applyPatchQuietly(patch: Partial<Config>, syncedProfile?: ExtensionSyncProfile | null) {
@@ -205,7 +223,8 @@ async function runSync(preferPushIfLocalChanged: boolean): Promise<SyncActionRes
 
         // 1. 桌面端尚无扩展档案，或本地有未推送的新变更且优先推送时 -> 上传至桌面端
         const shouldSeedDesktop = remote.revision === 0 || remote.extensionProfile == null
-        const hasPendingLocalChange = lastSyncedProfileSignature !== null && localSig !== lastSyncedProfileSignature
+        const hasMemoryChange = lastSyncedProfileSignature !== null && localSig !== lastSyncedProfileSignature
+        const hasPendingLocalChange = localConfig.hasPendingLocalSync || hasMemoryChange
 
         if (shouldSeedDesktop || (preferPushIfLocalChanged && hasPendingLocalChange)) {
             const baseRevision = shouldSeedDesktop ? 0 : localConfig.syncRevision
@@ -223,10 +242,40 @@ async function runSync(preferPushIfLocalChanged: boolean): Promise<SyncActionRes
             }
         }
 
-        // 2. 以桌面最新状态为准对齐语言、主题与扩展档案
+        // 2. 初次连接且本地未建立同步基线 (syncRevision === 0)，保留本地与桌面并集 siteRules 防止覆盖丢失
+        if (localConfig.syncRevision === 0 && remote.revision > 0 && remote.extensionProfile != null) {
+            const mergedRules = mergeInitialSiteRules(remote.extensionProfile.siteRules, localConfig.siteRules)
+            const mergedRemoteProfile: ExtensionSyncProfile = {
+                ...remote.extensionProfile,
+                siteRules: mergedRules,
+            }
+            const needsPushMergedRules = mergedRules.length > (remote.extensionProfile.siteRules?.length ?? 0)
+            if (needsPushMergedRules) {
+                const putMerged = await Backend.putSyncConfig(remote.revision, mergedRemoteProfile, false)
+                const auth = putMerged.data
+                const patch = buildRemotePatch(localConfig, auth, true)
+                await applyPatchQuietly(patch, auth.extensionProfile ?? mergedRemoteProfile)
+                return {
+                    success: true,
+                    revision: auth.revision,
+                    syncedAt: patch.lastSyncedAt ?? Date.now(),
+                    desktopAppVersion: auth.desktop.appVersion,
+                }
+            }
+            const patch = buildRemotePatch(localConfig, remote, true)
+            await applyPatchQuietly(patch, remote.extensionProfile)
+            return {
+                success: true,
+                revision: remote.revision,
+                syncedAt: patch.lastSyncedAt ?? Date.now(),
+                desktopAppVersion: remote.desktop.appVersion,
+            }
+        }
+
+        // 3. 当远端 revision 有更新，或无待推送变更时对齐语言、主题与扩展档案
         const shouldApplyRemoteProfile =
             remote.extensionProfile != null &&
-            (remote.revision > localConfig.syncRevision || !preferPushIfLocalChanged)
+            remote.revision > localConfig.syncRevision
         const patch = buildRemotePatch(localConfig, remote, shouldApplyRemoteProfile)
         const effectiveProfile = shouldApplyRemoteProfile && remote.extensionProfile != null
             ? remote.extensionProfile
@@ -302,6 +351,14 @@ export function startConfigSyncService() {
 
         const nextSig = profileSignature(extractExtensionSyncProfile(config))
         if (nextSig !== lastSyncedProfileSignature) {
+            if (!config.hasPendingLocalSync) {
+                isApplyingRemote = true
+                try {
+                    void Configs.setConfigItem("hasPendingLocalSync", true)
+                } finally {
+                    isApplyingRemote = false
+                }
+            }
             if (pushTimer != null) clearTimeout(pushTimer)
             pushTimer = setTimeout(() => {
                 void syncNow(true)

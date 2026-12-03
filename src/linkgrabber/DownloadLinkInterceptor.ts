@@ -41,6 +41,8 @@ type DownloadItemWithFinalUrl = Downloads.DownloadItem & {
 }
 
 const DEDUP_WINDOW_MS = 3_000
+const PENDING_REQUEST_TTL_MS = 60_000
+const MAX_PENDING_REQUESTS = 500
 
 const WEB_ASSET_CONTENT_TYPES = [
     "text/",
@@ -104,6 +106,7 @@ export abstract class DownloadLinkInterceptor {
     protected setPendingRequest(id: string, requestHeaders: WebRequest.OnSendHeadersDetailsType) {
         const normalizedUrl = this.normalizeUrlForMatch(requestHeaders.url)
         const now = Date.now()
+        this.cleanupPendingRequests(now)
         const request = this.pendingRequests[id]
         if (request) {
             request.finalRequest = requestHeaders
@@ -117,6 +120,23 @@ export abstract class DownloadLinkInterceptor {
                 urls: new Set([requestHeaders.url, normalizedUrl]),
                 updatedAt: now,
             }
+        }
+    }
+
+    private cleanupPendingRequests(now: number) {
+        const entries = Object.entries(this.pendingRequests)
+        for (const [key, item] of entries) {
+            if (now - item.updatedAt > PENDING_REQUEST_TTL_MS) {
+                delete this.pendingRequests[key]
+            }
+        }
+        const remainingKeys = Object.keys(this.pendingRequests)
+        if (remainingKeys.length > MAX_PENDING_REQUESTS) {
+            const overflow = remainingKeys.length - MAX_PENDING_REQUESTS
+            remainingKeys
+                .sort((a, b) => this.pendingRequests[a].updatedAt - this.pendingRequests[b].updatedAt)
+                .slice(0, overflow)
+                .forEach((k) => delete this.pendingRequests[k])
         }
     }
 
@@ -353,7 +373,7 @@ export abstract class DownloadLinkInterceptor {
         responseHeaders?: Headers,
     ): DownloadRequestItem {
         let headers: Record<string, string> | null = null
-        if (request?.requestHeaders) {
+        if (getLatestConfig().sendHeaders && request?.requestHeaders) {
             headers = {}
             request.requestHeaders.forEach((header) => {
                 if (header.value) {
@@ -656,16 +676,21 @@ export abstract class DownloadLinkInterceptor {
                     }
                 }
 
-                let requestHeaders: DownloadRequestHeaders = {}
-                if (interceptedRequest) {
-                    interceptedRequest.finalRequest.requestHeaders?.forEach((header) => {
-                        if (header.value) {
-                            requestHeaders[header.name] = header.value
-                        }
-                    })
-                }
-                if (_.isEmpty(requestHeaders)) {
-                    requestHeaders = await getHeadersForUrl(downloadUrl, downloadPage, cookieStoreId) || {}
+                let requestHeaders: DownloadRequestHeaders | null = null
+                if (getLatestConfig().sendHeaders) {
+                    const collected: DownloadRequestHeaders = {}
+                    if (interceptedRequest) {
+                        interceptedRequest.finalRequest.requestHeaders?.forEach((header) => {
+                            if (header.value) {
+                                collected[header.name] = header.value
+                            }
+                        })
+                    }
+                    if (_.isEmpty(collected)) {
+                        requestHeaders = await getHeadersForUrl(downloadUrl, downloadPage, cookieStoreId)
+                    } else {
+                        requestHeaders = collected
+                    }
                 }
 
                 const suggestedName = (responseHeaders ? getFileFromHeaders(responseHeaders) : null)

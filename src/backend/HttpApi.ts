@@ -33,7 +33,9 @@ export class HttpApi implements IAppApi {
         allowedStatusCodes: number[] = [],
     ) {
         const apiKey = getLatestConfig().apiKey
-        const headers: Record<string, string> = {}
+        const headers: Record<string, string> = {
+            "X-KMDM-Client": "browser-extension",
+        }
         if (!isNullOrBlank(apiKey)) {
             headers[Constants.authHeaderName] = apiKey
         }

@@ -70,7 +70,19 @@ export class MediaRegistry implements OnMediaInterceptedFromRequestListener {
 
     getMediaForTab(tabId: number): DownloadableMedia[] {
         if (tabId < 0) return []
-        return this.tabsMap[tabId]?.getAllMedia() ?? []
+        return (this.tabsMap[tabId]?.getAllMedia() ?? []).map(({requestHeaders: _omitted, ...safe}) => safe)
+    }
+
+    getHeadersForMediaUri(tabId: number | undefined, uri: string): Record<string, string> | undefined {
+        if (tabId !== undefined && tabId >= 0) {
+            const direct = this.tabsMap[tabId]?.getHeadersForUri(uri)
+            if (direct) return direct
+        }
+        for (const page of Object.values(this.tabsMap)) {
+            const found = page?.getHeadersForUri(uri)
+            if (found) return found
+        }
+        return undefined
     }
 }
 
@@ -79,9 +91,11 @@ async function onDownloadableMediaProcessed(
     downloadableMedia: DownloadableMedia[],
 ) {
     try {
+        // 向网页 Content Script 下发前剥离 requestHeaders（含 Cookie / Authorization 等敏感请求头）
+        const sanitizedMedia = downloadableMedia.map(({requestHeaders: _omitted, ...safe}) => safe)
         await sendMessage(
             DefinedCommands.DOWNLOADABLE_MEDIA_DETECTED,
-            downloadableMedia,
+            sanitizedMedia,
             {
                 tabId: tabId,
                 context: "content-script"

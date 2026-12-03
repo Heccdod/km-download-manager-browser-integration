@@ -4,6 +4,7 @@ interface ParsedPattern {
     hostPattern: string;
     pathPrefix: string | null;
     isWildcardHost: boolean;
+    wildcardCount: number;
 }
 
 export function normalizeSiteHostPattern(rawHost: string): string {
@@ -26,7 +27,7 @@ function parsePattern(pattern: string): ParsedPattern | null {
     const slashIdx = normalized.indexOf("/");
     let hostPart = slashIdx >= 0 ? normalized.slice(0, slashIdx) : normalized;
     const pathPrefix = slashIdx >= 0 ? normalized.slice(slashIdx) : null;
-    // 去掉端口（仅当不含通配符且像 host:port 时）
+    // 去掉端口（仅当存在 host:port 时）
     const colonIdx = hostPart.indexOf(":");
     if (colonIdx > 0) {
         hostPart = hostPart.slice(0, colonIdx);
@@ -36,31 +37,50 @@ function parsePattern(pattern: string): ParsedPattern | null {
         hostPattern: hostPart,
         pathPrefix: pathPrefix && pathPrefix !== "" ? pathPrefix : null,
         isWildcardHost: hostPart.includes("*"),
+        wildcardCount: (normalized.match(/\*/g) ?? []).length,
     };
 }
 
+function escapeAndExpandWildcard(pattern: string, starRegex: string): string {
+    return pattern
+        .split("*")
+        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        .join(starRegex);
+}
+
 function hostMatches(pattern: string, targetHost: string): boolean {
-    if (pattern === targetHost) {
-        return true;
+    if (!pattern || !targetHost) return false;
+    if (!pattern.includes("*")) {
+        return pattern === targetHost;
     }
     if (pattern.startsWith("*.")) {
         const suffix = pattern.slice(2);
-        return targetHost === suffix || targetHost.endsWith("." + suffix);
+        if (!suffix) return false;
+        if (!suffix.includes("*")) {
+            return targetHost.endsWith("." + suffix) && targetHost.length > suffix.length + 1;
+        }
+        return new RegExp(`^([^.]+\\.)+${escapeAndExpandWildcard(suffix, "[^.]*")}$`, "i").test(targetHost);
     }
-    if (!pattern.includes("*")) {
-        return false;
+    // 通用主机通配符 `*` 仅允许匹配单级标签，且全串锚定
+    return new RegExp(`^${escapeAndExpandWildcard(pattern, "[^.]*")}$`, "i").test(targetHost);
+}
+
+function pathMatches(pathPattern: string, targetPath: string): boolean {
+    if (pathPattern === "/" || pathPattern === "/*") return true;
+    if (!pathPattern.includes("*")) {
+        const trimmed = pathPattern.replace(/\/+$/, "");
+        return (
+            targetPath === pathPattern ||
+            targetPath === trimmed ||
+            targetPath.startsWith(trimmed + "/")
+        );
     }
-    // 通用通配符转正则
-    const escaped = pattern
-        .split("*")
-        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-        .join(".*");
-    return new RegExp(`^${escaped}$`, "i").test(targetHost);
+    return new RegExp(`^${escapeAndExpandWildcard(pathPattern, ".*")}$`, "i").test(targetPath);
 }
 
 /**
  * 与桌面端 PerHostSettingsManager 对齐的站点匹配优先级：
- * 精确域名 > 通配符，携带路径前缀 > 无路径前缀，路径越长优先级越高
+ * 带路径规则 > 主机精确规则 > 通配符数量更少 > 主机更长 > 总规则更长
  */
 export function findSiteRuleForUrl(
     url: string | null | undefined,
@@ -88,14 +108,15 @@ export function findSiteRuleForUrl(
         const parsed = parsePattern(rule.host);
         if (!parsed) continue;
         if (!hostMatches(parsed.hostPattern, targetHost)) continue;
-        if (parsed.pathPrefix != null && !targetPath.startsWith(parsed.pathPrefix)) {
+        if (parsed.pathPrefix != null && !pathMatches(parsed.pathPrefix, targetPath)) {
             continue;
         }
-        let score = parsed.isWildcardHost ? 10_000 : 20_000;
-        score += parsed.hostPattern.length * 10;
+        let score = parsed.isWildcardHost ? 100_000 : 200_000;
         if (parsed.pathPrefix != null) {
-            score += 5_000 + parsed.pathPrefix.length * 20;
+            score += 1_000_000 + parsed.pathPrefix.length * 20;
         }
+        score += (100 - Math.min(parsed.wildcardCount, 99)) * 1_000;
+        score += parsed.hostPattern.length * 10;
         if (score > bestScore) {
             bestScore = score;
             bestRule = rule;

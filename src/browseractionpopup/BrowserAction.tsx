@@ -327,7 +327,7 @@ const SiteRuleQuickCard: React.FC<{
         );
         setUserAgent(matchedRule?.userAgent ?? "");
         setUsername(matchedRule?.username ?? "");
-        setPassword(matchedRule?.password ?? "");
+        setPassword("");
     }, [matchedRule, currentHost]);
 
     if (!currentHost) {
@@ -358,8 +358,13 @@ const SiteRuleQuickCard: React.FC<{
             speedLimit: speedKb != null ? speedKb * 1024 : null,
             userAgent: userAgent.trim() || null,
             username: username.trim() || null,
-            password: password || null,
+            password: password.length > 0 ? password : null,
+            hasPassword: password.length > 0 || Boolean(matchedRule?.hasPassword),
+            hasCustomHeaders: Boolean(matchedRule?.hasCustomHeaders),
         });
+        if (password.length > 0) {
+            setPassword("");
+        }
         setSavedToast(true);
         setTimeout(() => setSavedToast(false), 1800);
     }
@@ -484,6 +489,7 @@ const SiteRuleQuickCard: React.FC<{
                                     type={showPassword ? "text" : "password"}
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
+                                    placeholder={matchedRule?.hasPassword ? "•••• (已保存，留空不变)" : ""}
                                     className="input input-xs input-bordered w-full pr-7"
                                 />
                                 <button
@@ -496,6 +502,12 @@ const SiteRuleQuickCard: React.FC<{
                             </div>
                         </label>
                     </div>
+
+                    {matchedRule?.hasCustomHeaders && (
+                        <div className="text-[10px] opacity-70">
+                            • 已继承桌面端自定义 HTTP 请求头（仅保留在本地客户端，同步时自动保持）
+                        </div>
+                    )}
 
                     <div className="flex items-center justify-end gap-2 pt-1">
                         {matchedRule && (

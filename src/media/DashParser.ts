@@ -91,64 +91,86 @@ export function parseDashManifest(mpdXml: string, manifestUrl: string): DashStre
     const mpdBaseUrl = (mpdBaseRaw ? resolveRelativeUrl(manifestUrl, mpdBaseRaw) : null) || manifestUrl
 
     const results: DashStreamCandidate[] = []
-    const adaptationRegex = /<AdaptationSet([^>]*)>([\s\S]*?)<\/AdaptationSet>/gi
-    let adMatch: RegExpExecArray | null
     let trackSeq = 0
 
-    while ((adMatch = adaptationRegex.exec(mpdXml)) !== null) {
-        const adAttrs = parseAttributes(adMatch[1] ?? "")
-        const adBody = adMatch[2] ?? ""
-        const adMime = adAttrs["mimeType"] ?? ""
-        const adContentType = (adAttrs["contentType"] ?? "").toLowerCase()
-        const adBeforeRep = adBody.split(/<Representation[\s>]/i)[0] ?? ""
-        const adBaseRaw = extractFirstBaseUrl(adBeforeRep)
-        const adBaseUrl = (adBaseRaw ? resolveRelativeUrl(mpdBaseUrl, adBaseRaw) : null) || mpdBaseUrl
+    const periodRegex = /<Period([^>]*)>([\s\S]*?)<\/Period>/gi
+    const periodMatches: Array<{baseUrl: string; body: string}> = []
+    let pMatch: RegExpExecArray | null
+    while ((pMatch = periodRegex.exec(mpdXml)) !== null) {
+        const periodBody = pMatch[2] ?? ""
+        const beforeAd = periodBody.split(/<AdaptationSet[\s>]/i)[0] ?? ""
+        const pBaseRaw = extractFirstBaseUrl(beforeAd)
+        const pBaseUrl = (pBaseRaw ? resolveRelativeUrl(mpdBaseUrl, pBaseRaw) : null) || mpdBaseUrl
+        periodMatches.push({baseUrl: pBaseUrl, body: periodBody})
+    }
+    const scopes = periodMatches.length > 0 ? periodMatches : [{baseUrl: mpdBaseUrl, body: mpdXml}]
 
-        // 先匹配自闭合 Representation，再匹配带内部体的 Representation
-        const repRegex = /<Representation([^>]*)(?:\/>|>([\s\S]*?)<\/Representation>)/gi
-        let repMatch: RegExpExecArray | null
+    for (const scope of scopes) {
+        const adaptationRegex = /<AdaptationSet([^>]*)>([\s\S]*?)<\/AdaptationSet>/gi
+        let adMatch: RegExpExecArray | null
 
-        while ((repMatch = repRegex.exec(adBody)) !== null) {
-            const repAttrs = parseAttributes(repMatch[1] ?? "")
-            const repBody = repMatch[2] ?? ""
-            const hasSegmentTemplate = /<SegmentTemplate[\s>]/i.test(adBody) || /<SegmentTemplate[\s>]/i.test(repBody)
-            const repBaseRaw = extractFirstBaseUrl(repBody)
-            const resolvedUrl = repBaseRaw
-                ? resolveRelativeUrl(adBaseUrl, repBaseRaw)
-                : (!hasSegmentTemplate && adBaseRaw ? adBaseUrl : null)
-
-            if (!resolvedUrl) {
+        while ((adMatch = adaptationRegex.exec(scope.body)) !== null) {
+            const adAttrs = parseAttributes(adMatch[1] ?? "")
+            const adBody = adMatch[2] ?? ""
+            const adBeforeRep = adBody.split(/<Representation[\s>]/i)[0] ?? ""
+            // 跳过受 DRM ContentProtection 保护的媒体集
+            if (/<ContentProtection[\s/>]/i.test(adBeforeRep)) {
                 continue
             }
+            const adMime = adAttrs["mimeType"] ?? ""
+            const adContentType = (adAttrs["contentType"] ?? "").toLowerCase()
+            const adBaseRaw = extractFirstBaseUrl(adBeforeRep)
+            const adBaseUrl = (adBaseRaw ? resolveRelativeUrl(scope.baseUrl, adBaseRaw) : null) || scope.baseUrl
 
-            const mimeType = (repAttrs["mimeType"] || adMime || "").toLowerCase()
-            const isAudioOnly = adContentType === "audio" || mimeType.startsWith("audio/")
-            let ext = getExtensionFromContentType(mimeType)
-            if (!ext) {
-                const fileFromUrl = getFileFromUrl(resolvedUrl)
-                ext = fileFromUrl ? getFileExtension(fileFromUrl).toLowerCase() : null
+            // 先匹配自闭合 Representation，再匹配带内部体的 Representation
+            const repRegex = /<Representation([^>]*)(?:\/>|>([\s\S]*?)<\/Representation>)/gi
+            let repMatch: RegExpExecArray | null
+
+            while ((repMatch = repRegex.exec(adBody)) !== null) {
+                const repAttrs = parseAttributes(repMatch[1] ?? "")
+                const repBody = repMatch[2] ?? ""
+                if (/<ContentProtection[\s/>]/i.test(repBody)) {
+                    continue
+                }
+                const hasSegmentTemplate = /<SegmentTemplate[\s>]/i.test(adBody) || /<SegmentTemplate[\s>]/i.test(repBody)
+                const repBaseRaw = extractFirstBaseUrl(repBody)
+                const resolvedUrl = repBaseRaw
+                    ? resolveRelativeUrl(adBaseUrl, repBaseRaw)
+                    : (!hasSegmentTemplate && adBaseRaw ? adBaseUrl : null)
+
+                if (!resolvedUrl) {
+                    continue
+                }
+
+                const mimeType = (repAttrs["mimeType"] || adMime || "").toLowerCase()
+                const isAudioOnly = adContentType === "audio" || mimeType.startsWith("audio/")
+                let ext = getExtensionFromContentType(mimeType)
+                if (!ext) {
+                    const fileFromUrl = getFileFromUrl(resolvedUrl)
+                    ext = fileFromUrl ? getFileExtension(fileFromUrl).toLowerCase() : null
+                }
+                if (!ext || ext === "mpd") {
+                    ext = isAudioOnly ? "m4a" : "mp4"
+                }
+
+                const width = Number(repAttrs["width"] || adAttrs["width"] || 0) || undefined
+                const height = Number(repAttrs["height"] || adAttrs["height"] || 0) || undefined
+                const bandwidth = Number(repAttrs["bandwidth"] || 0) || undefined
+                const frameRate = parseFrameRate(repAttrs["frameRate"] || adAttrs["frameRate"])
+
+                results.push({
+                    id: repAttrs["id"] || `dash-${++trackSeq}`,
+                    url: resolvedUrl,
+                    mimeType: mimeType || (isAudioOnly ? "audio/mp4" : "video/mp4"),
+                    fileExtension: ext,
+                    bandwidth,
+                    width,
+                    height,
+                    frameRate,
+                    durationSeconds,
+                    isAudioOnly,
+                })
             }
-            if (!ext || ext === "mpd") {
-                ext = isAudioOnly ? "m4a" : "mp4"
-            }
-
-            const width = Number(repAttrs["width"] || adAttrs["width"] || 0) || undefined
-            const height = Number(repAttrs["height"] || adAttrs["height"] || 0) || undefined
-            const bandwidth = Number(repAttrs["bandwidth"] || 0) || undefined
-            const frameRate = parseFrameRate(repAttrs["frameRate"] || adAttrs["frameRate"])
-
-            results.push({
-                id: repAttrs["id"] || `dash-${++trackSeq}`,
-                url: resolvedUrl,
-                mimeType: mimeType || (isAudioOnly ? "audio/mp4" : "video/mp4"),
-                fileExtension: ext,
-                bandwidth,
-                width,
-                height,
-                frameRate,
-                durationSeconds,
-                isAudioOnly,
-            })
         }
     }
 

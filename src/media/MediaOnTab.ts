@@ -60,6 +60,31 @@ function canonicalMediaKey(rawUrl: string): string {
     }
 }
 
+const MAX_MEDIA_PER_TAB = 100
+
+function isSameOriginUrl(urlA: string, urlB: string): boolean {
+    try {
+        return new URL(urlA).origin === new URL(urlB).origin
+    } catch {
+        return false
+    }
+}
+
+function sanitizeCrossOriginHeaders(sourceUrl: string, targetUrl: string, headers: Headers): Headers {
+    if (isSameOriginUrl(sourceUrl, targetUrl)) {
+        return headers
+    }
+    const filtered = new Headers()
+    headers.forEach((value, key) => {
+        const lower = key.toLowerCase()
+        if (lower === "cookie" || lower === "authorization" || lower === "proxy-authorization") {
+            return
+        }
+        filtered.set(key, value)
+    })
+    return filtered
+}
+
 function applyHeadersToProcessingItem(mediaToProcess: MediaLinkToProcess, requestHeaders: Headers) {
     const headersRecord: Record<string, string> = {}
     requestHeaders.forEach((value, key) => {
@@ -105,10 +130,20 @@ export class MediaOnTab {
         return this.lastAllMediaList
     }
 
+    getHeadersForUri(uri: string): Record<string, string> | undefined {
+        const exact = this.currentMediaToProcess[uri]?.requestHeaders
+        if (exact) return exact
+        return this.findByDedupKey(canonicalMediaKey(uri))?.requestHeaders
+    }
+
     getOrCreateProcessingMedia(uri: string) {
         const current = this.currentMediaToProcess[uri]
         if (typeof current === "object") {
             return current;
+        }
+        const keys = Object.keys(this.currentMediaToProcess)
+        if (keys.length >= MAX_MEDIA_PER_TAB) {
+            delete this.currentMediaToProcess[keys[0]]
         }
 
         const newObject: MediaLinkToProcess = {
@@ -307,7 +342,7 @@ export class MediaOnTab {
             if (track.isAudioOnly) {
                 trackEntry.name = `${getFileNameWithoutExtension(getFileFromUrl(track.url) || "audio")} [Audio]`
             }
-            applyHeadersToProcessingItem(trackEntry, requestHeaders)
+            applyHeadersToProcessingItem(trackEntry, sanitizeCrossOriginHeaders(url, track.url, requestHeaders))
             added = true
         }
         if (added) {
@@ -349,7 +384,8 @@ export class MediaOnTab {
             }
             for (const variant of playlist.variants) {
                 const newRequest = resolveVariantUrl(request, variant.uri)
-                void this.processHLS(newRequest.url, newRequest.headers)
+                const safeHeaders = sanitizeCrossOriginHeaders(request.url, newRequest.url, newRequest.headers)
+                void this.processHLS(newRequest.url, safeHeaders)
             }
         } else {
             if (playlist.segments.length == 0) {

@@ -15,6 +15,8 @@ export interface SyncedSiteRule {
     host: string;
     username?: string | null;
     password?: string | null;
+    hasPassword?: boolean;
+    hasCustomHeaders?: boolean;
     userAgent?: string | null;
     threadCount?: number | null;
     maxConcurrentDownloads?: number | null;

@@ -99,6 +99,8 @@ const SyncedSiteRuleSchema = z.object({
     host: z.string(),
     username: z.string().nullable().optional().catch(null),
     password: z.string().nullable().optional().catch(null),
+    hasPassword: z.boolean().optional().catch(false),
+    hasCustomHeaders: z.boolean().optional().catch(false),
     userAgent: z.string().nullable().optional().catch(null),
     threadCount: z.int().nullable().optional().catch(null),
     maxConcurrentDownloads: z.int().nullable().optional().catch(null),
@@ -157,6 +159,7 @@ const ConfigType = z.object({
     syncedThemeMode: z.enum(["dark", "light"]).catch("dark"),
     syncRevision: z.int().catch(0),
     lastSyncedAt: z.int().catch(0),
+    hasPendingLocalSync: z.boolean().catch(false),
 })
 
 export type Config = z.infer<typeof ConfigType>
