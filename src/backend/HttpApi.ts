@@ -17,7 +17,8 @@ export function createHttpApiClient(
     basePath: string = "",
 ) {
     return new HttpApi(
-        `http://localhost:${port}/${basePath}`
+        // 桌面端 Ktor 仅监听 127.0.0.1，直连 IPv4 避免 Windows/Chrome 探测 ::1 ECONNREFUSED 的 Happy Eyeballs 延迟
+        `http://127.0.0.1:${port}/${basePath}`
     )
 }
 

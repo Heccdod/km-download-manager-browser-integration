@@ -15,7 +15,12 @@ import {OnMediaInterceptedFromRequestListener} from "~/media/OnMediaInterceptedF
 import {MEDIA_BLACKLIST_URLS} from "~/media/MediaBlackList";
 import {DASH_CONTENT_TYPES, HLS_CONTENT_TYPES} from "~/media/HLSUtils";
 import {isKnownMediaExtension, isLikelyMediaSegmentUrl} from "~/media/MultiMediaUtils";
-import {getContentDisposition, getContentType, getEffectiveMediaSize} from "~/utils/HeaderUtils";
+import {
+    extractDownloadResponseMetadata,
+    getContentDisposition,
+    getContentType,
+    getEffectiveMediaSize,
+} from "~/utils/HeaderUtils";
 import {getFileExtension, getFileFromHeaders, getFileFromUrl} from "~/utils/URLUtils";
 import {findSiteRuleForUrl} from "~/utils/SiteRuleMatcher";
 import _ from "lodash";
@@ -378,6 +383,7 @@ export abstract class DownloadLinkInterceptor {
     protected createDirectDownloadItemFromWebRequest(
         request: WebRequest.OnSendHeadersDetailsType,
         responseHeaders?: Headers,
+        responseStatusCode?: number,
     ): DownloadRequestItem {
         let headers: Record<string, string> | null = null
         if (getLatestConfig().sendHeaders && request?.requestHeaders) {
@@ -392,6 +398,7 @@ export abstract class DownloadLinkInterceptor {
         const suggestedName = (responseHeaders ? getFileFromHeaders(responseHeaders) : null)
             || getFileFromUrl(request.url)
             || null
+        const responseMetadata = extractDownloadResponseMetadata(responseHeaders, responseStatusCode)
         return {
             link: request.url,
             headers: headers,
@@ -399,6 +406,7 @@ export abstract class DownloadLinkInterceptor {
             description: null,
             type: "http",
             suggestedName: suggestedName,
+            ...responseMetadata,
         }
     }
 
@@ -538,6 +546,7 @@ export abstract class DownloadLinkInterceptor {
                     const downloadRequestItem = this.createDirectDownloadItemFromWebRequest(
                         request.finalRequest,
                         responseHeaders,
+                        details.statusCode,
                     )
                     const requestAccepted = await this.requestAddDownload(downloadRequestItem);
                     if (requestAccepted) {
@@ -658,12 +667,14 @@ export abstract class DownloadLinkInterceptor {
                 }
 
                 let responseHeaders: Headers | undefined = undefined
+                let responseStatusCode: number | undefined = undefined
                 if (interceptedRequest?.finalResponse) {
                     const response = interceptedRequest.finalResponse
                     if (this.isInConfigBlacklist(response.originUrl || response.url)) {
                         return
                     }
                     responseHeaders = getHeaders(response.responseHeaders)
+                    responseStatusCode = response.statusCode
                 }
 
                 if (isForceCapture) {
@@ -725,6 +736,8 @@ export abstract class DownloadLinkInterceptor {
                     || getFileFromUrl(downloadUrl)
                     || null
 
+                const responseMetadata = extractDownloadResponseMetadata(responseHeaders, responseStatusCode)
+
                 this.markUrlSent(downloadUrl)
                 const item: DownloadRequestItem = {
                     link: downloadUrl,
@@ -733,6 +746,7 @@ export abstract class DownloadLinkInterceptor {
                     headers: requestHeaders,
                     suggestedName: suggestedName,
                     type: "http",
+                    ...responseMetadata,
                 }
                 const accepted = await this.requestAddDownload(item)
                 if (accepted) {
