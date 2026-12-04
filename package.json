@@ -1,6 +1,6 @@
 {
   "name": "km-download-manager-browser-integration",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "displayName": "KM Download Manager Browser Integration",
   "author": "Heccdod (based on AmirHossein Abdolmotallebi)",
   "description": "Download files with KM Download Manager app",
