@@ -1,7 +1,13 @@
 name: Package Browser Extension
 
 on:
+  push:
+    tags:
+      - "v*"
   workflow_dispatch: {}
+
+permissions:
+  contents: write
 
 jobs:
   pack:
@@ -27,6 +33,17 @@ jobs:
         with:
           name: kmdm-browser-extension
           path: |
+            dist/chrome.zip
+            dist/firefox.zip
+            dist/src.zip
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          generate_release_notes: true
+          files: |
             dist/chrome.zip
             dist/firefox.zip
             dist/src.zip
